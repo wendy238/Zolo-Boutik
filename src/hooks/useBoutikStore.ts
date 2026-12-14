@@ -1,0 +1,1072 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  BillCounts,
+  BillDenomination,
+  BoutikData,
+  CategoryId,
+  ClosedDayRecord,
+  CurrentDayState,
+  Product,
+  SaleEntry,
+  ShopInfo,
+  ShopSettings,
+  SyncStatus,
+} from '../types';
+import { DEFAULT_PRODUCTS } from '../data/defaultCatalog';
+import { supabase } from '../lib/supabase';
+import { generateId, getTodayKey } from '../utils/format';
+import {
+  computeDayTotals,
+  computeProductSummary,
+  computeSoldByProductId,
+  createEmptyBillCounts,
+  sumBillCounts,
+} from '../utils/summary';
+
+const LOCAL_STORAGE_KEY = 'zolo_boutik_local_v1';
+const LEGACY_STORAGE_KEY = 'boutik_htg_data_v1';
+
+function getStorageKey(shopId: string | null): string {
+  return shopId ? `zolo_boutik_shop_${shopId}` : LOCAL_STORAGE_KEY;
+}
+
+function createFreshDay(dateKey = getTodayKey(), openingCash = 0): CurrentDayState {
+  return {
+    dateKey,
+    sales: [],
+    openingCash,
+    countedCash: null,
+    billCounts: createEmptyBillCounts(),
+    expenses: [],
+    checkedSummaryKeys: [],
+    note: '',
+  };
+}
+
+function createInitialData(shop: ShopInfo | null, sellerName: string): BoutikData {
+  return {
+    version: 1,
+    settings: {
+      shopName: shop?.name || 'Zolo Boutik',
+      sellerName,
+      currency: shop?.currency || 'HTG',
+    },
+    products: shop ? [] : DEFAULT_PRODUCTS,
+    currentDay: createFreshDay(),
+    history: [],
+  };
+}
+
+function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
+  const key = getStorageKey(shop?.id ?? null);
+  try {
+    let raw = localStorage.getItem(key);
+    if (!raw && !shop) {
+      raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    }
+    if (!raw) return createInitialData(shop, sellerName);
+    const parsed = JSON.parse(raw) as Partial<BoutikData>;
+    if (!parsed || typeof parsed !== 'object') return createInitialData(shop, sellerName);
+
+    const base = createInitialData(shop, sellerName);
+    return {
+      version: 1,
+      settings: {
+        ...base.settings,
+        ...(parsed.settings || {}),
+        shopName: shop?.name || parsed.settings?.shopName || base.settings.shopName,
+        sellerName: sellerName || parsed.settings?.sellerName || '',
+      },
+      products: Array.isArray(parsed.products) ? parsed.products : base.products,
+      currentDay: {
+        ...createFreshDay(),
+        ...(parsed.currentDay || {}),
+        billCounts: {
+          ...createEmptyBillCounts(),
+          ...(parsed.currentDay?.billCounts || {}),
+        },
+        sales: Array.isArray(parsed.currentDay?.sales) ? parsed.currentDay.sales : [],
+        expenses: Array.isArray(parsed.currentDay?.expenses) ? parsed.currentDay.expenses : [],
+        checkedSummaryKeys: Array.isArray(parsed.currentDay?.checkedSummaryKeys)
+          ? parsed.currentDay.checkedSummaryKeys
+          : [],
+      },
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+    };
+  } catch {
+    return createInitialData(shop, sellerName);
+  }
+}
+
+interface UseBoutikStoreOptions {
+  activeShop: ShopInfo | null;
+  sellerName: string;
+}
+
+export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions) {
+  const shopId = activeShop?.id ?? null;
+  const [data, setData] = useState<BoutikData>(() => loadStoredData(activeShop, sellerName));
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    shopId ? (navigator.onLine ? 'syncing' : 'offline') : 'local',
+  );
+
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const cashSyncTimer = useRef<number | null>(null);
+  const pendingFullPush = useRef(false);
+
+  // Recharger le cache local quand on change de boutique
+  useEffect(() => {
+    setData(loadStoredData(activeShop, sellerName));
+    setSyncStatus(shopId ? (navigator.onLine ? 'syncing' : 'offline') : 'local');
+  }, [shopId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Garder shopName / sellerName synchronisés avec le profil cloud
+  useEffect(() => {
+    if (!activeShop && !sellerName) return;
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        shopName: activeShop ? activeShop.name : prev.settings.shopName,
+        sellerName: sellerName || prev.settings.sellerName,
+      },
+    }));
+  }, [activeShop?.name, sellerName, activeShop]);
+
+  // Sauvegarde locale automatique (fonctionnement 100% hors-ligne garanti)
+  useEffect(() => {
+    try {
+      localStorage.setItem(getStorageKey(shopId), JSON.stringify(data));
+    } catch {
+      // Ignorer si quota plein
+    }
+  }, [data, shopId]);
+
+  const activeSeller = sellerName.trim() || data.settings.sellerName.trim() || '';
+
+  // Helpers Supabase Cloud
+  const syncCashDayToCloud = useCallback(
+    (day: CurrentDayState) => {
+      if (!supabase || !shopId) return;
+      if (cashSyncTimer.current) window.clearTimeout(cashSyncTimer.current);
+      cashSyncTimer.current = window.setTimeout(async () => {
+        if (!navigator.onLine) {
+          pendingFullPush.current = true;
+          setSyncStatus('offline');
+          return;
+        }
+        setSyncStatus('syncing');
+        const { error } = await supabase!.from('shop_cash_days').upsert({
+          shop_id: shopId,
+          date_key: day.dateKey,
+          opening_cash: day.openingCash,
+          counted_cash: day.countedCash,
+          bill_counts: day.billCounts,
+          expenses: day.expenses,
+          checked_summary_keys: day.checkedSummaryKeys,
+          note: day.note,
+          updated_at: new Date().toISOString(),
+        });
+        if (error) {
+          pendingFullPush.current = true;
+          setSyncStatus('offline');
+        } else {
+          setSyncStatus('synced');
+        }
+      }, 350);
+    },
+    [shopId],
+  );
+
+  const upsertProductCloud = useCallback(
+    async (p: Product) => {
+      if (!supabase || !shopId) return;
+      if (!navigator.onLine) {
+        pendingFullPush.current = true;
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+      const { error } = await supabase.from('shop_products').upsert({
+        id: p.id,
+        shop_id: shopId,
+        name: p.name,
+        aliases: p.aliases,
+        category: p.category,
+        price: p.price,
+        opening_stock: p.openingStock,
+        restocked_today: p.restockedToday,
+        low_stock_threshold: p.lowStockThreshold,
+        created_at: p.createdAt,
+      });
+      if (error) {
+        pendingFullPush.current = true;
+        setSyncStatus('offline');
+      } else {
+        setSyncStatus('synced');
+      }
+    },
+    [shopId],
+  );
+
+  const upsertSaleCloud = useCallback(
+    async (sale: SaleEntry, dateKey: string) => {
+      if (!supabase || !shopId) return;
+      if (!navigator.onLine) {
+        pendingFullPush.current = true;
+        setSyncStatus('offline');
+        return;
+      }
+      setSyncStatus('syncing');
+      const { error } = await supabase.from('shop_sales').upsert({
+        id: sale.id,
+        shop_id: shopId,
+        date_key: dateKey,
+        product_id: sale.productId,
+        product_name: sale.productName,
+        category: sale.category,
+        unit_price: sale.unitPrice,
+        quantity: sale.quantity,
+        sold_by: sale.soldBy || '',
+        source: sale.source,
+        created_at: sale.timestamp,
+      });
+      if (error) {
+        pendingFullPush.current = true;
+        setSyncStatus('offline');
+      } else {
+        setSyncStatus('synced');
+      }
+    },
+    [shopId],
+  );
+
+  // Pull complet depuis Supabase pour la boutique active et la date courante
+  const pullFromCloud = useCallback(
+    async (targetDateKey?: string) => {
+      if (!supabase || !shopId) return;
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      const dateKey = targetDateKey || dataRef.current.currentDay.dateKey;
+      setSyncStatus('syncing');
+
+      try {
+        const [prodRes, salesRes, cashRes, closedRes] = await Promise.all([
+          supabase
+            .from('shop_products')
+            .select('*')
+            .eq('shop_id', shopId)
+            .order('name', { ascending: true }),
+          supabase
+            .from('shop_sales')
+            .select('*')
+            .eq('shop_id', shopId)
+            .eq('date_key', dateKey)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('shop_cash_days')
+            .select('*')
+            .eq('shop_id', shopId)
+            .eq('date_key', dateKey)
+            .maybeSingle(),
+          supabase
+            .from('shop_closed_days')
+            .select('*')
+            .eq('shop_id', shopId)
+            .order('closed_at', { ascending: false })
+            .limit(60),
+        ]);
+
+        if (prodRes.error || salesRes.error || cashRes.error || closedRes.error) {
+          setSyncStatus('offline');
+          return;
+        }
+
+        const cloudProducts: Product[] = (prodRes.data || []).map((row) => ({
+          id: row.id,
+          name: row.name,
+          aliases: Array.isArray(row.aliases) ? row.aliases : [],
+          category: (row.category as CategoryId) || 'autres',
+          price: Number(row.price) || 0,
+          openingStock: row.opening_stock === null ? null : Number(row.opening_stock),
+          restockedToday: Number(row.restocked_today) || 0,
+          lowStockThreshold: Number(row.low_stock_threshold) || 5,
+          createdAt: row.created_at || new Date().toISOString(),
+        }));
+
+        const cloudSales: SaleEntry[] = (salesRes.data || []).map((row) => ({
+          id: row.id,
+          productId: row.product_id || null,
+          productName: row.product_name,
+          category: (row.category as CategoryId) || 'autres',
+          unitPrice: Number(row.unit_price) || 0,
+          quantity: Number(row.quantity) || 1,
+          timestamp: row.created_at || new Date().toISOString(),
+          source: (row.source as SaleEntry['source']) || 'tap',
+          soldBy: row.sold_by || '',
+        }));
+
+        const cashRow = cashRes.data;
+        const cloudHistory: ClosedDayRecord[] = (closedRes.data || [])
+          .map((r) => r.record as ClosedDayRecord)
+          .filter(Boolean);
+
+        setData((prev) => ({
+          ...prev,
+          products: cloudProducts,
+          currentDay: {
+            dateKey,
+            sales: cloudSales,
+            openingCash: cashRow ? Number(cashRow.opening_cash) || 0 : 0,
+            countedCash:
+              cashRow && cashRow.counted_cash !== null
+                ? Number(cashRow.counted_cash)
+                : null,
+            billCounts: {
+              ...createEmptyBillCounts(),
+              ...((cashRow?.bill_counts as Partial<BillCounts>) || {}),
+            },
+            expenses: Array.isArray(cashRow?.expenses) ? cashRow.expenses : [],
+            checkedSummaryKeys: Array.isArray(cashRow?.checked_summary_keys)
+              ? cashRow.checked_summary_keys
+              : [],
+            note: cashRow?.note || '',
+          },
+          history: cloudHistory,
+        }));
+
+        setSyncStatus('synced');
+      } catch {
+        setSyncStatus('offline');
+      }
+    },
+    [shopId],
+  );
+
+  // Push complet de rattrapage quand internet revient après une coupure
+  const flushOfflineChanges = useCallback(async () => {
+    if (!supabase || !shopId || !navigator.onLine) return;
+    if (!pendingFullPush.current) {
+      await pullFromCloud();
+      return;
+    }
+    setSyncStatus('syncing');
+    const snap = dataRef.current;
+    try {
+      if (snap.products.length > 0) {
+        await supabase.from('shop_products').upsert(
+          snap.products.map((p) => ({
+            id: p.id,
+            shop_id: shopId,
+            name: p.name,
+            aliases: p.aliases,
+            category: p.category,
+            price: p.price,
+            opening_stock: p.openingStock,
+            restocked_today: p.restockedToday,
+            low_stock_threshold: p.lowStockThreshold,
+            created_at: p.createdAt,
+          })),
+        );
+      }
+      if (snap.currentDay.sales.length > 0) {
+        await supabase.from('shop_sales').upsert(
+          snap.currentDay.sales.map((s) => ({
+            id: s.id,
+            shop_id: shopId,
+            date_key: snap.currentDay.dateKey,
+            product_id: s.productId,
+            product_name: s.productName,
+            category: s.category,
+            unit_price: s.unitPrice,
+            quantity: s.quantity,
+            sold_by: s.soldBy || '',
+            source: s.source,
+            created_at: s.timestamp,
+          })),
+        );
+      }
+      await supabase.from('shop_cash_days').upsert({
+        shop_id: shopId,
+        date_key: snap.currentDay.dateKey,
+        opening_cash: snap.currentDay.openingCash,
+        counted_cash: snap.currentDay.countedCash,
+        bill_counts: snap.currentDay.billCounts,
+        expenses: snap.currentDay.expenses,
+        checked_summary_keys: snap.currentDay.checkedSummaryKeys,
+        note: snap.currentDay.note,
+        updated_at: new Date().toISOString(),
+      });
+      pendingFullPush.current = false;
+      await pullFromCloud();
+    } catch {
+      setSyncStatus('offline');
+    }
+  }, [shopId, pullFromCloud]);
+
+  // Chargement initial + abonnement Realtime + reprise connexion
+  useEffect(() => {
+    if (!supabase || !shopId) return;
+
+    pullFromCloud();
+
+    const channel = supabase
+      .channel(`zolo-shop-${shopId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shop_products', filter: `shop_id=eq.${shopId}` },
+        () => pullFromCloud(),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shop_sales', filter: `shop_id=eq.${shopId}` },
+        () => pullFromCloud(),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shop_cash_days', filter: `shop_id=eq.${shopId}` },
+        () => pullFromCloud(),
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shop_closed_days', filter: `shop_id=eq.${shopId}` },
+        () => pullFromCloud(),
+      )
+      .subscribe();
+
+    const onOnline = () => {
+      flushOfflineChanges();
+    };
+    const onOffline = () => {
+      setSyncStatus('offline');
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    return () => {
+      supabase?.removeChannel(channel);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [shopId, pullFromCloud, flushOfflineChanges]);
+
+  const vibrate = useCallback((ms = 15) => {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignorer
+      }
+    }
+  }, []);
+
+  const addProductSale = useCallback(
+    (
+      product: Product,
+      quantity = 1,
+      source: SaleEntry['source'] = 'tap',
+      overridePrice?: number,
+    ): SaleEntry => {
+      const entry: SaleEntry = {
+        id: generateId('sale'),
+        productId: product.id,
+        productName: product.name,
+        category: product.category,
+        unitPrice: overridePrice !== undefined && overridePrice > 0 ? overridePrice : product.price,
+        quantity: Math.max(1, quantity),
+        timestamp: new Date().toISOString(),
+        source,
+        soldBy: activeSeller,
+      };
+      vibrate(14);
+      const dateKey = dataRef.current.currentDay.dateKey;
+      setData((prev) => ({
+        ...prev,
+        currentDay: {
+          ...prev.currentDay,
+          sales: [entry, ...prev.currentDay.sales],
+        },
+      }));
+      upsertSaleCloud(entry, dateKey);
+      return entry;
+    },
+    [vibrate, activeSeller, upsertSaleCloud],
+  );
+
+  const addCustomSale = useCallback(
+    (params: {
+      name: string;
+      unitPrice: number;
+      quantity: number;
+      category: CategoryId;
+      saveToCatalog: boolean;
+      openingStock?: number | null;
+    }): SaleEntry => {
+      const cleanName = params.name.trim();
+      const qty = Math.max(1, params.quantity);
+      const price = Math.max(0, params.unitPrice);
+      const newProductId = params.saveToCatalog ? generateId('prod') : null;
+
+      const entry: SaleEntry = {
+        id: generateId('sale'),
+        productId: newProductId,
+        productName: cleanName,
+        category: params.category,
+        unitPrice: price,
+        quantity: qty,
+        timestamp: new Date().toISOString(),
+        source: 'custom',
+        soldBy: activeSeller,
+      };
+
+      const newProduct: Product | null =
+        params.saveToCatalog && newProductId
+          ? {
+              id: newProductId,
+              name: cleanName,
+              aliases: [],
+              category: params.category,
+              price,
+              openingStock: params.openingStock !== undefined ? params.openingStock : null,
+              restockedToday: 0,
+              lowStockThreshold: 5,
+              createdAt: new Date().toISOString(),
+            }
+          : null;
+
+      vibrate(18);
+      const dateKey = dataRef.current.currentDay.dateKey;
+      setData((prev) => ({
+        ...prev,
+        products: newProduct ? [...prev.products, newProduct] : prev.products,
+        currentDay: {
+          ...prev.currentDay,
+          sales: [entry, ...prev.currentDay.sales],
+        },
+      }));
+
+      if (newProduct) upsertProductCloud(newProduct);
+      upsertSaleCloud(entry, dateKey);
+      return entry;
+    },
+    [vibrate, activeSeller, upsertProductCloud, upsertSaleCloud],
+  );
+
+  const removeSale = useCallback(
+    (saleId: string) => {
+      setData((prev) => ({
+        ...prev,
+        currentDay: {
+          ...prev.currentDay,
+          sales: prev.currentDay.sales.filter((s) => s.id !== saleId),
+        },
+      }));
+      if (supabase && shopId && navigator.onLine) {
+        supabase
+          .from('shop_sales')
+          .delete()
+          .eq('shop_id', shopId)
+          .eq('id', saleId)
+          .then();
+      }
+    },
+    [shopId],
+  );
+
+  const updateSaleQuantity = useCallback(
+    (saleId: string, quantity: number) => {
+      const dateKey = dataRef.current.currentDay.dateKey;
+      let updated: SaleEntry | null = null;
+      setData((prev) => ({
+        ...prev,
+        currentDay: {
+          ...prev.currentDay,
+          sales:
+            quantity <= 0
+              ? prev.currentDay.sales.filter((s) => s.id !== saleId)
+              : prev.currentDay.sales.map((s) => {
+                  if (s.id !== saleId) return s;
+                  updated = { ...s, quantity };
+                  return updated;
+                }),
+        },
+      }));
+
+      if (supabase && shopId) {
+        if (quantity <= 0) {
+          supabase
+            .from('shop_sales')
+            .delete()
+            .eq('shop_id', shopId)
+            .eq('id', saleId)
+            .then();
+        } else if (updated) {
+          upsertSaleCloud(updated, dateKey);
+        }
+      }
+    },
+    [shopId, upsertSaleCloud],
+  );
+
+  const updateCashDay = useCallback(
+    (updater: (day: CurrentDayState) => CurrentDayState) => {
+      setData((prev) => {
+        const nextDay = updater(prev.currentDay);
+        syncCashDayToCloud(nextDay);
+        return { ...prev, currentDay: nextDay };
+      });
+    },
+    [syncCashDayToCloud],
+  );
+
+  const setOpeningCash = useCallback(
+    (amount: number) => {
+      updateCashDay((day) => ({ ...day, openingCash: Math.max(0, amount) }));
+    },
+    [updateCashDay],
+  );
+
+  const setCountedCash = useCallback(
+    (amount: number | null) => {
+      updateCashDay((day) => ({
+        ...day,
+        countedCash: amount === null ? null : Math.max(0, amount),
+      }));
+    },
+    [updateCashDay],
+  );
+
+  const updateBillCount = useCallback(
+    (denom: BillDenomination, count: number) => {
+      updateCashDay((day) => {
+        const nextBills = {
+          ...day.billCounts,
+          [denom]: Math.max(0, Math.floor(count)),
+        };
+        return {
+          ...day,
+          billCounts: nextBills,
+          countedCash: sumBillCounts(nextBills),
+        };
+      });
+    },
+    [updateCashDay],
+  );
+
+  const resetBillCounts = useCallback(() => {
+    updateCashDay((day) => ({
+      ...day,
+      billCounts: createEmptyBillCounts(),
+      countedCash: null,
+    }));
+  }, [updateCashDay]);
+
+  const addExpense = useCallback(
+    (label: string, amount: number) => {
+      if (!label.trim() || amount <= 0) return;
+      updateCashDay((day) => ({
+        ...day,
+        expenses: [
+          {
+            id: generateId('exp'),
+            label: label.trim(),
+            amount,
+            timestamp: new Date().toISOString(),
+          },
+          ...day.expenses,
+        ],
+      }));
+    },
+    [updateCashDay],
+  );
+
+  const removeExpense = useCallback(
+    (expenseId: string) => {
+      updateCashDay((day) => ({
+        ...day,
+        expenses: day.expenses.filter((e) => e.id !== expenseId),
+      }));
+    },
+    [updateCashDay],
+  );
+
+  const toggleCheckedSummaryKey = useCallback(
+    (key: string) => {
+      updateCashDay((day) => {
+        const exists = day.checkedSummaryKeys.includes(key);
+        return {
+          ...day,
+          checkedSummaryKeys: exists
+            ? day.checkedSummaryKeys.filter((k) => k !== key)
+            : [...day.checkedSummaryKeys, key],
+        };
+      });
+    },
+    [updateCashDay],
+  );
+
+  const setDayNote = useCallback(
+    (note: string) => {
+      updateCashDay((day) => ({ ...day, note }));
+    },
+    [updateCashDay],
+  );
+
+  const setDateKey = useCallback(
+    (dateKey: string) => {
+      setData((prev) => ({
+        ...prev,
+        currentDay: { ...prev.currentDay, dateKey },
+      }));
+      if (supabase && shopId) {
+        pullFromCloud(dateKey);
+      }
+    },
+    [shopId, pullFromCloud],
+  );
+
+  const addProduct = useCallback(
+    (input: {
+      name: string;
+      aliases: string[];
+      category: CategoryId;
+      price: number;
+      openingStock: number | null;
+      lowStockThreshold: number;
+    }) => {
+      const prod: Product = {
+        id: generateId('prod'),
+        name: input.name.trim(),
+        aliases: input.aliases.map((a) => a.trim()).filter(Boolean),
+        category: input.category,
+        price: Math.max(0, input.price),
+        openingStock: input.openingStock,
+        restockedToday: 0,
+        lowStockThreshold: Math.max(0, input.lowStockThreshold),
+        createdAt: new Date().toISOString(),
+      };
+      setData((prev) => ({
+        ...prev,
+        products: [...prev.products, prod],
+      }));
+      upsertProductCloud(prod);
+      return prod;
+    },
+    [upsertProductCloud],
+  );
+
+  const updateProduct = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<
+          Product,
+          'name' | 'aliases' | 'category' | 'price' | 'openingStock' | 'lowStockThreshold'
+        >
+      >,
+    ) => {
+      let updated: Product | null = null;
+      setData((prev) => ({
+        ...prev,
+        products: prev.products.map((p) => {
+          if (p.id !== id) return p;
+          updated = { ...p, ...patch };
+          return updated;
+        }),
+      }));
+      if (updated) upsertProductCloud(updated);
+    },
+    [upsertProductCloud],
+  );
+
+  const restockProduct = useCallback(
+    (id: string, addedQty: number) => {
+      if (addedQty === 0) return;
+      let updated: Product | null = null;
+      setData((prev) => ({
+        ...prev,
+        products: prev.products.map((p) => {
+          if (p.id !== id) return p;
+          updated =
+            p.openingStock === null
+              ? { ...p, openingStock: Math.max(0, addedQty), restockedToday: 0 }
+              : { ...p, restockedToday: p.restockedToday + addedQty };
+          return updated;
+        }),
+      }));
+      if (updated) upsertProductCloud(updated);
+    },
+    [upsertProductCloud],
+  );
+
+  const deleteProduct = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== id),
+      }));
+      if (supabase && shopId && navigator.onLine) {
+        supabase
+          .from('shop_products')
+          .delete()
+          .eq('shop_id', shopId)
+          .eq('id', id)
+          .then();
+      }
+    },
+    [shopId],
+  );
+
+  const clearCatalog = useCallback(() => {
+    setData((prev) => ({ ...prev, products: [] }));
+    if (supabase && shopId && navigator.onLine) {
+      supabase.from('shop_products').delete().eq('shop_id', shopId).then();
+    }
+  }, [shopId]);
+
+  const restoreDefaultCatalog = useCallback(() => {
+    setData((prev) => ({ ...prev, products: DEFAULT_PRODUCTS }));
+    if (supabase && shopId && navigator.onLine) {
+      supabase
+        .from('shop_products')
+        .upsert(
+          DEFAULT_PRODUCTS.map((p) => ({
+            id: p.id,
+            shop_id: shopId,
+            name: p.name,
+            aliases: p.aliases,
+            category: p.category,
+            price: p.price,
+            opening_stock: p.openingStock,
+            restocked_today: p.restockedToday,
+            low_stock_threshold: p.lowStockThreshold,
+            created_at: p.createdAt,
+          })),
+        )
+        .then();
+    }
+  }, [shopId]);
+
+  const closeCurrentDay = useCallback(
+    (carryOverStock = true): ClosedDayRecord => {
+      const prev = dataRef.current;
+      const summaryRows = computeProductSummary(prev.currentDay.sales, prev.products);
+      const totals = computeDayTotals(prev.currentDay, summaryRows);
+      const soldByProduct = computeSoldByProductId(prev.currentDay.sales);
+
+      const record: ClosedDayRecord = {
+        id: generateId('day'),
+        dateKey: prev.currentDay.dateKey,
+        closedAt: new Date().toISOString(),
+        shopName: prev.settings.shopName,
+        sellerName: activeSeller || prev.settings.sellerName,
+        totalSales: totals.totalSales,
+        totalItems: totals.totalItems,
+        distinctProducts: totals.distinctProducts,
+        openingCash: prev.currentDay.openingCash,
+        totalExpenses: totals.totalExpenses,
+        expectedCash: totals.expectedCash,
+        countedCash: prev.currentDay.countedCash,
+        cashDifference: totals.cashDifference,
+        summaryRows,
+        expenses: prev.currentDay.expenses,
+        salesCount: prev.currentDay.sales.length,
+        note: prev.currentDay.note,
+      };
+
+      const nextProducts = prev.products.map((p) => {
+        if (!carryOverStock || p.openingStock === null) {
+          return { ...p, restockedToday: 0 };
+        }
+        const sold = soldByProduct[p.id] || 0;
+        const remaining = Math.max(0, p.openingStock + p.restockedToday - sold);
+        return {
+          ...p,
+          openingStock: remaining,
+          restockedToday: 0,
+        };
+      });
+
+      const nextDay = createFreshDay(getTodayKey(), prev.currentDay.openingCash);
+      const closedDateKey = prev.currentDay.dateKey;
+
+      setData({
+        ...prev,
+        products: nextProducts,
+        currentDay: nextDay,
+        history: [record, ...prev.history],
+      });
+
+      if (supabase && shopId && navigator.onLine) {
+        (async () => {
+          setSyncStatus('syncing');
+          await supabase.from('shop_closed_days').upsert({
+            id: record.id,
+            shop_id: shopId,
+            date_key: record.dateKey,
+            closed_at: record.closedAt,
+            closed_by: record.sellerName,
+            record,
+          });
+          if (nextProducts.length > 0) {
+            await supabase.from('shop_products').upsert(
+              nextProducts.map((p) => ({
+                id: p.id,
+                shop_id: shopId,
+                name: p.name,
+                aliases: p.aliases,
+                category: p.category,
+                price: p.price,
+                opening_stock: p.openingStock,
+                restocked_today: 0,
+                low_stock_threshold: p.lowStockThreshold,
+                created_at: p.createdAt,
+              })),
+            );
+          }
+          await supabase
+            .from('shop_sales')
+            .delete()
+            .eq('shop_id', shopId)
+            .eq('date_key', closedDateKey);
+          await supabase.from('shop_cash_days').upsert({
+            shop_id: shopId,
+            date_key: nextDay.dateKey,
+            opening_cash: nextDay.openingCash,
+            counted_cash: null,
+            bill_counts: nextDay.billCounts,
+            expenses: [],
+            checked_summary_keys: [],
+            note: '',
+            updated_at: new Date().toISOString(),
+          });
+          setSyncStatus('synced');
+        })();
+      }
+
+      return record;
+    },
+    [shopId, activeSeller],
+  );
+
+  const clearCurrentDaySales = useCallback(() => {
+    const dateKey = dataRef.current.currentDay.dateKey;
+    setData((prev) => ({
+      ...prev,
+      currentDay: {
+        ...prev.currentDay,
+        sales: [],
+        checkedSummaryKeys: [],
+      },
+    }));
+    if (supabase && shopId && navigator.onLine) {
+      supabase
+        .from('shop_sales')
+        .delete()
+        .eq('shop_id', shopId)
+        .eq('date_key', dateKey)
+        .then();
+    }
+  }, [shopId]);
+
+  const deleteHistoryRecord = useCallback(
+    (id: string) => {
+      setData((prev) => ({
+        ...prev,
+        history: prev.history.filter((h) => h.id !== id),
+      }));
+      if (supabase && shopId && navigator.onLine) {
+        supabase
+          .from('shop_closed_days')
+          .delete()
+          .eq('shop_id', shopId)
+          .eq('id', id)
+          .then();
+      }
+    },
+    [shopId],
+  );
+
+  const updateSettings = useCallback((patch: Partial<ShopSettings>) => {
+    setData((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  }, []);
+
+  const exportBackupJson = useCallback((): string => {
+    return JSON.stringify(data, null, 2);
+  }, [data]);
+
+  const importBackupJson = useCallback(
+    (rawText: string): { ok: boolean; error?: string } => {
+      try {
+        const parsed = JSON.parse(rawText) as Partial<BoutikData>;
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.products)) {
+          return { ok: false, error: 'Fichier de sauvegarde invalide.' };
+        }
+        const base = createInitialData(activeShop, sellerName);
+        setData({
+          version: 1,
+          settings: { ...base.settings, ...(parsed.settings || {}) },
+          products: parsed.products,
+          currentDay: {
+            ...createFreshDay(),
+            ...(parsed.currentDay || {}),
+            billCounts: {
+              ...createEmptyBillCounts(),
+              ...(parsed.currentDay?.billCounts || {}),
+            },
+            sales: Array.isArray(parsed.currentDay?.sales) ? parsed.currentDay.sales : [],
+            expenses: Array.isArray(parsed.currentDay?.expenses)
+              ? parsed.currentDay.expenses
+              : [],
+            checkedSummaryKeys: Array.isArray(parsed.currentDay?.checkedSummaryKeys)
+              ? parsed.currentDay.checkedSummaryKeys
+              : [],
+          },
+          history: Array.isArray(parsed.history) ? parsed.history : [],
+        });
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Impossible de lire le fichier JSON.' };
+      }
+    },
+    [activeShop, sellerName],
+  );
+
+  return {
+    data,
+    syncStatus,
+    addProductSale,
+    addCustomSale,
+    removeSale,
+    updateSaleQuantity,
+    setOpeningCash,
+    setCountedCash,
+    updateBillCount,
+    resetBillCounts,
+    addExpense,
+    removeExpense,
+    toggleCheckedSummaryKey,
+    setDayNote,
+    setDateKey,
+    addProduct,
+    updateProduct,
+    restockProduct,
+    deleteProduct,
+    clearCatalog,
+    restoreDefaultCatalog,
+    closeCurrentDay,
+    clearCurrentDaySales,
+    deleteHistoryRecord,
+    updateSettings,
+    exportBackupJson,
+    importBackupJson,
+    pullFromCloud,
+  };
+}
