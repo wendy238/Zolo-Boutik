@@ -1,23 +1,23 @@
 :root {
-  --bg: #f4f7fc;
+  --bg: #f6f4ef;
   --surface: #ffffff;
-  --surface-soft: #eef2f9;
-  --border: #dde4f0;
-  --text: #141c2c;
-  --muted: #5d6b82;
-  --primary: #1668e3;
-  --primary-dark: #1152b8;
-  --primary-soft: #e8f1ff;
-  --accent: #eab308;
-  --accent-dark: #a16207;
-  --accent-soft: #fef6d8;
+  --surface-soft: #f1efe9;
+  --border: #e4e0d7;
+  --text: #1c2422;
+  --muted: #64706d;
+  --primary: #0f766e;
+  --primary-dark: #115e59;
+  --primary-soft: #e6f5f3;
+  --accent: #d97706;
+  --accent-dark: #92400e;
+  --accent-soft: #fef3c7;
   --danger: #dc2626;
   --danger-soft: #fee2e2;
   --whatsapp: #16a34a;
   --radius: 16px;
   --radius-sm: 11px;
-  --shadow: 0 2px 10px rgba(22, 52, 110, 0.06);
-  --shadow-lg: 0 12px 32px rgba(15, 32, 68, 0.16);
+  --shadow: 0 2px 10px rgba(20, 30, 28, 0.05);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 21, 0.16);
 }
 
 *,
@@ -105,7 +105,7 @@ button {
   border-radius: 11px;
   object-fit: cover;
   flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(22, 104, 227, 0.24);
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.22);
 }
 
 .modal-brand-logo {
@@ -191,7 +191,7 @@ button {
 }
 
 .today-total-pill {
-  border: 1px solid #c7dcff;
+  border: 1px solid #cceae6;
   background: var(--primary-soft);
   color: var(--primary-dark);
   border-radius: 12px;
@@ -392,7 +392,7 @@ button {
 .input:focus,
 .textarea:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(22, 104, 227, 0.14);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
 }
 
 .input.with-icon {
@@ -463,7 +463,7 @@ button {
 .btn-outline {
   background: var(--surface);
   color: var(--primary-dark);
-  border: 1px solid #bfd6ff;
+  border: 1px solid #b5dfd9;
 }
 
 .btn-whatsapp {
@@ -676,14 +676,14 @@ button {
 /* Rapid Mode */
 .info-banner {
   background: var(--primary-soft);
-  border: 1px solid #c5dcff;
+  border: 1px solid #bde5df;
   border-radius: var(--radius);
   padding: 12px 14px;
   display: flex;
   gap: 10px;
   align-items: flex-start;
   font-size: 13px;
-  color: #14366b;
+  color: #134e4a;
 }
 
 .info-banner p {
@@ -940,28 +940,14 @@ button {
 
 /* Hero Summary Card (Control Tab) */
 .hero-summary-card {
-  background: linear-gradient(135deg, #1668e3, #2563eb 65%, #1d4ed8);
+  background: linear-gradient(135deg, #0f766e, #0d9488);
   color: #fff;
   border-radius: 18px;
   padding: 16px;
-  box-shadow: 0 10px 24px rgba(22, 104, 227, 0.28);
+  box-shadow: 0 8px 22px rgba(15, 118, 110, 0.24);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  position: relative;
-  overflow: hidden;
-}
-
-.hero-summary-card::after {
-  content: '';
-  position: absolute;
-  top: -18px;
-  right: -18px;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  background: rgba(251, 192, 45, 0.25);
-  pointer-events: none;
 }
 
 .hero-top-row {
@@ -1561,8 +1547,8 @@ button {
 
 .toast-undo {
   border: none;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fde047;
+  background: rgba(255, 255, 255, 0.18);
+  color: #5eead4;
   border-radius: 8px;
   padding: 5px 9px;
   font-size: 12.5px;
@@ -1576,8 +1562,8 @@ button {
 /* Cloud & Multi-shop UI */
 .cloud-banner-btn {
   width: 100%;
-  border: 1px solid #c5dcff;
-  background: linear-gradient(135deg, #f0f6ff, #ffffff);
+  border: 1px solid #bde5df;
+  background: linear-gradient(135deg, #eef9f7, #ffffff);
   border-radius: var(--radius);
   padding: 13px 14px;
   display: flex;
@@ -1600,7 +1586,7 @@ button {
 
 .shop-code-card {
   background: var(--primary-soft);
-  border: 1px solid #c5dcff;
+  border: 1px solid #bde5df;
   border-radius: var(--radius);
   padding: 13px;
   display: flex;
@@ -1616,7 +1602,7 @@ button {
 
 .invite-code-box {
   background: #fff;
-  border: 1px dashed #93bbf9;
+  border: 1px dashed #7bc8be;
   border-radius: 12px;
   padding: 10px 12px;
   display: flex;
@@ -1778,7 +1764,7 @@ button {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    border-bottom: 2px solid #1668e3;
+    border-bottom: 2px solid #0f766e;
     padding-bottom: 12px;
     margin-bottom: 16px;
   }
@@ -1794,7 +1780,7 @@ button {
   }
 
   .print-total-box {
-    border: 2px solid #1668e3;
+    border: 2px solid #0f766e;
     border-radius: 8px;
     padding: 8px 14px;
     text-align: right;

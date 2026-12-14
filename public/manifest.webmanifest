@@ -4,8 +4,8 @@
   "description": "Saisie rapide des ventes et contrôle du soir automatique en Gourdes (HTG), multi-boutiques et hors-ligne.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4f7fc",
-  "theme_color": "#1668e3",
+  "background_color": "#f6f4ef",
+  "theme_color": "#0f766e",
   "orientation": "portrait",
   "lang": "fr",
   "icons": [
