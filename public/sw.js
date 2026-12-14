@@ -1,5 +1,5 @@
-const CACHE_NAME = 'zolo-boutik-pwa-v2';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/logo.png'];
+const CACHE_NAME = 'zolo-boutik-pwa-v3';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/logo.png', '/logo-full.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

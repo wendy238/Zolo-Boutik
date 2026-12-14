@@ -108,12 +108,11 @@ button {
   box-shadow: 0 3px 10px rgba(15, 118, 110, 0.22);
 }
 
-.modal-brand-logo {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  object-fit: cover;
-  flex-shrink: 0;
+.modal-wordmark {
+  height: 36px;
+  width: auto;
+  object-fit: contain;
+  display: block;
 }
 
 .brand-text-wrap {
@@ -1767,6 +1766,13 @@ button {
     border-bottom: 2px solid #0f766e;
     padding-bottom: 12px;
     margin-bottom: 16px;
+  }
+
+  .print-wordmark {
+    height: 32px;
+    width: auto;
+    margin-bottom: 6px;
+    display: block;
   }
 
   .print-header h1 {

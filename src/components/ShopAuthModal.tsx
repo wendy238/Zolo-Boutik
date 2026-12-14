@@ -172,17 +172,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
       <div className="modal-sheet modal-tall" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="row-gap-xs">
-            <img src="/logo.png" alt="Zolo Boutik" className="modal-brand-logo" />
-            <div>
-              <h3>Zolo Boutik — Multi-appareils</h3>
-              <span className="muted tiny">
-                {user
-                  ? user.email
-                  : isSupabaseConfigured
-                    ? 'Synchronise ta boutique entre plusieurs téléphones'
-                    : 'Mode local actif (hors-ligne)'}
-              </span>
-            </div>
+            <img src="/logo-full.png" alt="Zolo Boutik" className="modal-wordmark" />
           </div>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={18} />

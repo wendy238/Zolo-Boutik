@@ -21,6 +21,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
     <div className="print-only">
       <div className="print-header">
         <div>
+          <img src="/logo-full.png" alt="Zolo Boutik" className="print-wordmark" />
           <h1>{settings.shopName || 'Zolo Boutik'} — Fiche de Contrôle du Soir</h1>
           <p>
             Date : <strong>{formatDateFr(currentDay.dateKey)}</strong>
