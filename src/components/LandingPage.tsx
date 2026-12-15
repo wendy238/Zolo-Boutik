@@ -78,14 +78,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <span>Créer un compte gratuitement</span>
               <ArrowRight size={17} />
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-lg"
-              onClick={() => onOpenAuth('login')}
-            >
-              <LogIn size={16} />
-              <span>Se connecter</span>
-            </button>
           </div>
 
           <div className="landing-trust-list centered">
