@@ -30,30 +30,24 @@ export function useCloudAuth() {
       return;
     }
 
+    // Grâce à la policy RLS sur public.shops (is_shop_member),
+    // cette requête renvoie directement toutes les boutiques du membre sans jointure fragile.
     const { data, error } = await supabase
-      .from('shop_members')
-      .select('display_name, shop:shops(id, name, invite_code, currency)')
-      .eq('user_id', currentUser.id);
+      .from('shops')
+      .select('id, name, invite_code, currency')
+      .order('created_at', { ascending: true });
 
-    if (error || !data) return;
-
-    const list: ShopInfo[] = [];
-    for (const row of data as unknown as Array<{
-      display_name: string;
-      shop: { id: string; name: string; invite_code: string; currency: string } | null;
-    }>) {
-      if (row.shop) {
-        list.push({
-          id: row.shop.id,
-          name: row.shop.name,
-          inviteCode: row.shop.invite_code,
-          currency: row.shop.currency || 'HTG',
-        });
-        if (row.display_name && !localStorage.getItem(DISPLAY_NAME_KEY)) {
-          setDisplayName(row.display_name);
-        }
-      }
+    if (error || !data) {
+      console.error('Erreur chargement boutiques:', error);
+      return;
     }
+
+    const list: ShopInfo[] = data.map((row) => ({
+      id: row.id,
+      name: row.name,
+      inviteCode: row.invite_code,
+      currency: row.currency || 'HTG',
+    }));
 
     setShops(list);
 
@@ -64,7 +58,7 @@ export function useCloudAuth() {
       else localStorage.removeItem(ACTIVE_SHOP_KEY);
       return next;
     });
-  }, [setDisplayName]);
+  }, []);
 
   const loadMembers = useCallback(async (shopId: string | null) => {
     if (!supabase || !shopId) {
@@ -186,16 +180,24 @@ export function useCloudAuth() {
         return { shop: null, error: error?.message || 'Impossible de créer la boutique.' };
       }
 
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row?.id) {
+        return { shop: null, error: 'Réponse invalide lors de la création.' };
+      }
+
       const created: ShopInfo = {
-        id: data.id,
-        name: data.name,
-        inviteCode: data.invite_code,
-        currency: data.currency || 'HTG',
+        id: row.id,
+        name: row.name,
+        inviteCode: row.invite_code,
+        currency: row.currency || 'HTG',
       };
 
-      await loadShopsForUser(user);
+      setShops((prev) =>
+        prev.some((s) => s.id === created.id) ? prev : [...prev, created],
+      );
       selectShop(created.id);
-      await loadMembers(created.id);
+      loadShopsForUser(user);
+      loadMembers(created.id);
       return { shop: created, error: null };
     },
     [user, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
@@ -219,16 +221,24 @@ export function useCloudAuth() {
         };
       }
 
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row?.id) {
+        return { shop: null, error: 'Réponse invalide pour ce code boutique.' };
+      }
+
       const joined: ShopInfo = {
-        id: data.id,
-        name: data.name,
-        inviteCode: data.invite_code,
-        currency: data.currency || 'HTG',
+        id: row.id,
+        name: row.name,
+        inviteCode: row.invite_code,
+        currency: row.currency || 'HTG',
       };
 
-      await loadShopsForUser(user);
+      setShops((prev) =>
+        prev.some((s) => s.id === joined.id) ? prev : [...prev, joined],
+      );
       selectShop(joined.id);
-      await loadMembers(joined.id);
+      loadShopsForUser(user);
+      loadMembers(joined.id);
       return { shop: joined, error: null };
     },
     [user, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
