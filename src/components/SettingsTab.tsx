@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import type { AuthUserSummary } from '../hooks/useCloudAuth';
 import {
   Building2,
   Check,
@@ -19,7 +19,7 @@ import {
 import type { ShopInfo, ShopMemberInfo, ShopSettings, SyncStatus } from '../types';
 
 interface SettingsTabProps {
-  user: User | null;
+  user: AuthUserSummary | null;
   shops: ShopInfo[];
   activeShop: ShopInfo | null;
   members: ShopMemberInfo[];

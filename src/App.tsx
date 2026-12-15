@@ -73,6 +73,13 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
+  // Fermer automatiquement la fenêtre auth dès que la boutique active est chargée
+  useEffect(() => {
+    if (auth.user && auth.activeShop) {
+      setShowAuthModal(false);
+    }
+  }, [auth.user, auth.activeShop]);
+
   const notify = (message: string, undoSaleId?: string) => {
     setToast({ message, undoSaleId });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -100,12 +107,12 @@ export function App() {
     [data.currentDay, summaryRows],
   );
 
-  // Chargement initial de la session
-  if (auth.authLoading) {
+  // Chargement initial de la session ou chargement des boutiques après connexion
+  if (auth.authLoading || (auth.user && !auth.activeShop && auth.shopsLoading)) {
     return (
       <div className="splash-screen">
         <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
-        <span className="muted small">Chargement de Zolo Boutik…</span>
+        <span className="muted small">Chargement de ta boutique…</span>
       </div>
     );
   }

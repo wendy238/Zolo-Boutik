@@ -29,6 +29,21 @@ function getStorageKey(shopId: string | null): string {
   return shopId ? `zolo_boutik_shop_${shopId}` : LOCAL_STORAGE_KEY;
 }
 
+function getDirtyKey(shopId: string): string {
+  return `zolo_boutik_dirty_${shopId}`;
+}
+
+function isShopDirty(shopId: string | null): boolean {
+  if (!shopId) return false;
+  return localStorage.getItem(getDirtyKey(shopId)) === '1';
+}
+
+function markShopDirty(shopId: string | null, dirty: boolean) {
+  if (!shopId) return;
+  if (dirty) localStorage.setItem(getDirtyKey(shopId), '1');
+  else localStorage.removeItem(getDirtyKey(shopId));
+}
+
 function createFreshDay(dateKey = getTodayKey(), openingCash = 0): CurrentDayState {
   return {
     dateKey,
@@ -112,7 +127,6 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
   const dataRef = useRef(data);
   dataRef.current = data;
   const cashSyncTimer = useRef<number | null>(null);
-  const pendingFullPush = useRef(false);
 
   // Recharger le cache local quand on change de boutique
   useEffect(() => {
@@ -151,7 +165,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       if (cashSyncTimer.current) window.clearTimeout(cashSyncTimer.current);
       cashSyncTimer.current = window.setTimeout(async () => {
         if (!navigator.onLine) {
-          pendingFullPush.current = true;
+          markShopDirty(shopId, true);
           setSyncStatus('offline');
           return;
         }
@@ -168,7 +182,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
           updated_at: new Date().toISOString(),
         });
         if (error) {
-          pendingFullPush.current = true;
+          markShopDirty(shopId, true);
           setSyncStatus('offline');
         } else {
           setSyncStatus('synced');
@@ -182,7 +196,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     async (p: Product) => {
       if (!supabase || !shopId) return;
       if (!navigator.onLine) {
-        pendingFullPush.current = true;
+        markShopDirty(shopId, true);
         setSyncStatus('offline');
         return;
       }
@@ -200,7 +214,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         created_at: p.createdAt,
       });
       if (error) {
-        pendingFullPush.current = true;
+        markShopDirty(shopId, true);
         setSyncStatus('offline');
       } else {
         setSyncStatus('synced');
@@ -213,7 +227,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     async (sale: SaleEntry, dateKey: string) => {
       if (!supabase || !shopId) return;
       if (!navigator.onLine) {
-        pendingFullPush.current = true;
+        markShopDirty(shopId, true);
         setSyncStatus('offline');
         return;
       }
@@ -232,7 +246,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         created_at: sale.timestamp,
       });
       if (error) {
-        pendingFullPush.current = true;
+        markShopDirty(shopId, true);
         setSyncStatus('offline');
       } else {
         setSyncStatus('synced');
@@ -345,10 +359,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     [shopId],
   );
 
-  // Push complet de rattrapage quand internet revient après une coupure
+  // Push complet de rattrapage quand internet revient après une coupure (persistant via localStorage)
   const flushOfflineChanges = useCallback(async () => {
     if (!supabase || !shopId || !navigator.onLine) return;
-    if (!pendingFullPush.current) {
+    if (!isShopDirty(shopId)) {
       await pullFromCloud();
       return;
     }
@@ -399,7 +413,19 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         note: snap.currentDay.note,
         updated_at: new Date().toISOString(),
       });
-      pendingFullPush.current = false;
+      if (snap.history.length > 0) {
+        await supabase.from('shop_closed_days').upsert(
+          snap.history.slice(0, 15).map((rec) => ({
+            id: rec.id,
+            shop_id: shopId,
+            date_key: rec.dateKey,
+            closed_at: rec.closedAt,
+            closed_by: rec.sellerName,
+            record: rec,
+          })),
+        );
+      }
+      markShopDirty(shopId, false);
       await pullFromCloud();
     } catch {
       setSyncStatus('offline');
@@ -410,7 +436,12 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
   useEffect(() => {
     if (!supabase || !shopId) return;
 
-    pullFromCloud();
+    // Si des ventes ont été saisies hors-ligne avant fermeture, on les pousse AVANT de lire le cloud !
+    if (isShopDirty(shopId)) {
+      flushOfflineChanges();
+    } else {
+      pullFromCloud();
+    }
 
     const channel = supabase
       .channel(`zolo-shop-${shopId}`)
@@ -564,7 +595,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
           sales: prev.currentDay.sales.filter((s) => s.id !== saleId),
         },
       }));
-      if (supabase && shopId && navigator.onLine) {
+      if (supabase && shopId && !navigator.onLine) {
+        markShopDirty(shopId, true);
+        setSyncStatus('offline');
+      } else if (supabase && shopId && navigator.onLine) {
         supabase
           .from('shop_sales')
           .delete()
@@ -808,7 +842,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         ...prev,
         products: prev.products.filter((p) => p.id !== id),
       }));
-      if (supabase && shopId && navigator.onLine) {
+      if (supabase && shopId && !navigator.onLine) {
+        markShopDirty(shopId, true);
+        setSyncStatus('offline');
+      } else if (supabase && shopId && navigator.onLine) {
         supabase
           .from('shop_products')
           .delete()
@@ -877,7 +914,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         history: [record, ...prev.history],
       });
 
-      if (supabase && shopId && navigator.onLine) {
+      if (supabase && shopId && !navigator.onLine) {
+        markShopDirty(shopId, true);
+        setSyncStatus('offline');
+      } else if (supabase && shopId && navigator.onLine) {
         (async () => {
           setSyncStatus('syncing');
           await supabase.from('shop_closed_days').upsert({
@@ -955,7 +995,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         ...prev,
         history: prev.history.filter((h) => h.id !== id),
       }));
-      if (supabase && shopId && navigator.onLine) {
+      if (supabase && shopId && !navigator.onLine) {
+        markShopDirty(shopId, true);
+        setSyncStatus('offline');
+      } else if (supabase && shopId && navigator.onLine) {
         supabase
           .from('shop_closed_days')
           .delete()

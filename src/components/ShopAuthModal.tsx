@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import type { AuthUserSummary } from '../hooks/useCloudAuth';
 import {
   Building2,
   Cloud,
@@ -19,7 +19,7 @@ interface ShopAuthModalProps {
   canClose: boolean;
   onClose: () => void;
   isSupabaseConfigured: boolean;
-  user: User | null;
+  user: AuthUserSummary | null;
   displayName: string;
   onSignIn: (email: string, password: string) => Promise<{ error: string | null }>;
   onSignUp: (

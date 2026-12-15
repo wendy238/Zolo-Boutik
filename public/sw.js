@@ -1,9 +1,45 @@
-const CACHE_NAME = 'zolo-boutik-pwa-v3';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/logo.png', '/logo-full.png'];
+const CACHE_NAME = 'zolo-boutik-pwa-v4';
+const CORE_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/logo.png',
+  '/logo-full.png',
+];
+
+/**
+ * Extrait tous les fichiers JS/CSS générés par Vite (/assets/...) depuis index.html
+ * afin de les mettre en cache DÈS l'installation du Service Worker -> vrai mode 100% hors-ligne !
+ */
+async function precacheAppAndBundles(cache) {
+  await cache.addAll(CORE_ASSETS);
+  try {
+    const response = await fetch('/index.html', { cache: 'no-store' });
+    if (!response.ok) return;
+    const html = await response.text();
+    await cache.put('/index.html', new Response(html, {
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    }));
+
+    const assetUrls = new Set();
+    const regex = /(?:src|href)=["'](\/assets\/[^"']+)["']/g;
+    let match;
+    while ((match = regex.exec(html)) !== null) {
+      assetUrls.add(match[1]);
+    }
+    if (assetUrls.size > 0) {
+      await Promise.allSettled(
+        Array.from(assetUrls).map((url) => cache.add(url)),
+      );
+    }
+  } catch {
+    // Si déjà hors-ligne pendant l'install, on conserve CORE_ASSETS
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)),
+    caches.open(CACHE_NAME).then((cache) => precacheAppAndBundles(cache)),
   );
   self.skipWaiting();
 });
@@ -22,31 +58,48 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  // Ne jamais intercepter les appels API externes (Supabase, etc.)
   if (url.origin !== self.location.origin) return;
 
+  // Navigation HTML : réseau rapide (max 3s) avec bascule instantanée sur le cache hors-ligne
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
-          return res;
-        })
-        .catch(() => caches.match('/index.html')),
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 3000);
+          const networkRes = await fetch(request, { signal: controller.signal });
+          clearTimeout(timer);
+          if (networkRes && networkRes.ok) {
+            cache.put('/index.html', networkRes.clone());
+            return networkRes;
+          }
+        } catch {
+          // Hors-ligne ou réseau trop lent -> servir immédiatement le cache !
+        }
+        const cached = (await cache.match('/index.html')) || (await cache.match('/'));
+        return cached || new Response('Hors-ligne', { status: 503 });
+      })(),
     );
     return;
   }
 
+  // Fichiers statiques (/assets/*, logos, manifest) : Cache-First pour démarrage instantané hors-ligne
   event.respondWith(
-    caches.match(request).then((cached) => {
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
       if (cached) return cached;
-      return fetch(request).then((res) => {
-        if (res && res.status === 200) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+      try {
+        const networkRes = await fetch(request);
+        if (networkRes && networkRes.status === 200) {
+          cache.put(request, networkRes.clone());
         }
-        return res;
-      });
-    }),
+        return networkRes;
+      } catch {
+        return new Response('', { status: 504 });
+      }
+    })(),
   );
 });
