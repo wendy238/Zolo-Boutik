@@ -23,6 +23,7 @@ interface HistoryTabProps {
   activeShop: ShopInfo | null;
   syncStatus: SyncStatus;
   onOpenCloudModal: () => void;
+  onOpenLanding: () => void;
   onUpdateSettings: (patch: Partial<ShopSettings>) => void;
   onDeleteRecord: (id: string) => void;
   onExportBackup: () => string;
@@ -36,6 +37,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
   activeShop,
   syncStatus,
   onOpenCloudModal,
+  onOpenLanding,
   onUpdateSettings,
   onDeleteRecord,
   onExportBackup,
@@ -248,6 +250,16 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               onChange={handleFileChange}
             />
           </div>
+
+          <div className="divider" />
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onOpenLanding}
+          >
+            Voir la page d'accueil Zolo Boutik
+          </button>
         </div>
       )}
 
@@ -260,7 +272,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             <Calendar size={28} className="muted" />
             <p className="empty-title">Aucune journée clôturée</p>
             <p className="muted small">
-              À la fin de chaque soirée, va dans l'onglet <strong>Contrôle</strong> et clique sur{' '}
+              À la fin de chaque journée ou quart de travail, va dans l'onglet{' '}
+              <strong>Contrôle</strong> et clique sur{' '}
               <strong>Clôturer la journée</strong> pour archiver ton bilan ici.
             </p>
           </div>

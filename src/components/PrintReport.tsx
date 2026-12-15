@@ -22,7 +22,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
       <div className="print-header">
         <div>
           <img src="/logo-full.png" alt="Zolo Boutik" className="print-wordmark" />
-          <h1>{settings.shopName || 'Zolo Boutik'} — Fiche de Contrôle du Soir</h1>
+          <h1>{settings.shopName || 'Zolo Boutik'} — Fiche de Contrôle</h1>
           <p>
             Date : <strong>{formatDateFr(currentDay.dateKey)}</strong>
             {settings.sellerName ? ` • Vendeuse : ${settings.sellerName}` : ''}
@@ -78,7 +78,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
       <div className="print-cash-grid">
         <div>
           <h3>Contrôle de Caisse</h3>
-          <p>Fond de caisse du matin : {formatHTG(currentDay.openingCash)}</p>
+          <p>Fond de caisse (départ) : {formatHTG(currentDay.openingCash)}</p>
           <p>+ Ventes du jour : {formatHTG(totals.totalSales)}</p>
           {totals.totalExpenses > 0 && (
             <p>- Sorties / Dépenses : {formatHTG(totals.totalExpenses)}</p>

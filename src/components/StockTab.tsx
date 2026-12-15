@@ -304,7 +304,7 @@ export const StockTab: React.FC<StockTabProps> = ({
                 {remaining !== null ? (
                   <div className="stock-metrics-bar">
                     <span>
-                      Matin : <strong>{product.openingStock}</strong>
+                      Départ : <strong>{product.openingStock}</strong>
                       {product.restockedToday > 0 && (
                         <span className="text-primary"> (+{product.restockedToday})</span>
                       )}
@@ -454,7 +454,7 @@ export const StockTab: React.FC<StockTabProps> = ({
                 <div className="grid-2">
                   <div>
                     <label className="field-label" htmlFor="prod-stock">
-                      Stock du matin
+                      Stock de départ
                     </label>
                     <input
                       id="prod-stock"

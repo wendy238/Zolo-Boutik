@@ -21,6 +21,17 @@ import { StockTab } from './components/StockTab';
 import { HistoryTab } from './components/HistoryTab';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
+import { LandingPage } from './components/LandingPage';
+
+const ENTERED_APP_KEY = 'zolo_boutik_entered_app';
+
+function isInstalledPwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
 
 interface ToastState {
   message: string;
@@ -35,6 +46,13 @@ export function App() {
   });
   const { data, syncStatus } = store;
 
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('home') === '1') return true;
+    if (isInstalledPwa()) return false;
+    return localStorage.getItem(ENTERED_APP_KEY) !== '1';
+  });
   const [activeTab, setActiveTab] = useState<TabId>('sell');
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -58,12 +76,28 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
+  // Si l'utilisateur est déjà connecté sur Supabase, entrer directement dans l'appli (sauf ?home=1)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (auth.user && params.get('home') !== '1') {
+      localStorage.setItem(ENTERED_APP_KEY, '1');
+      setShowLanding(false);
+    }
+  }, [auth.user]);
+
   // Si l'utilisateur vient de se connecter mais n'a encore rejoint/créé aucune boutique, ouvrir le choix de boutique
   useEffect(() => {
     if (!auth.authLoading && auth.user && auth.shops.length === 0) {
       setShowAuthModal(true);
     }
   }, [auth.authLoading, auth.user, auth.shops.length]);
+
+  const enterApp = (openAuth = false) => {
+    localStorage.setItem(ENTERED_APP_KEY, '1');
+    setShowLanding(false);
+    if (openAuth) setShowAuthModal(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
 
   const notify = (message: string, undoSaleId?: string) => {
     setToast({ message, undoSaleId });
@@ -82,6 +116,35 @@ export function App() {
     () => computeDayTotals(data.currentDay, summaryRows),
     [data.currentDay, summaryRows],
   );
+
+  if (showLanding) {
+    return (
+      <>
+        <LandingPage
+          isAuthenticated={Boolean(auth.user)}
+          onEnterApp={() => enterApp(false)}
+          onOpenAuth={() => enterApp(true)}
+        />
+        <ShopAuthModal
+          isOpen={showAuthModal}
+          onClose={() => setShowAuthModal(false)}
+          isSupabaseConfigured={auth.isSupabaseConfigured}
+          user={auth.user}
+          shops={auth.shops}
+          activeShop={auth.activeShop}
+          members={auth.members}
+          displayName={auth.displayName}
+          onSelectShop={auth.selectShop}
+          onSignIn={auth.signIn}
+          onSignUp={auth.signUp}
+          onSignOut={auth.signOut}
+          onCreateShop={auth.createShop}
+          onJoinShop={auth.joinShop}
+          onNotify={notify}
+        />
+      </>
+    );
+  }
 
   return (
     <>
@@ -128,7 +191,7 @@ export function App() {
               type="button"
               className="today-total-pill"
               onClick={() => setActiveTab('control')}
-              title="Aller au contrôle du soir"
+              title="Aller au contrôle de caisse"
             >
               <span className="today-total-label">Aujourd'hui</span>
               <strong>{formatHTG(dayTotals.totalSales)}</strong>
@@ -185,7 +248,7 @@ export function App() {
               onSetDateKey={store.setDateKey}
               onCloseDay={(carryOver) => {
                 store.closeCurrentDay(carryOver);
-                notify('Journée clôturée et archivée ! Bon retour à la maison.');
+                notify('Journée clôturée et archivée !');
                 setActiveTab('history');
               }}
               onClearDaySales={store.clearCurrentDaySales}
@@ -214,6 +277,10 @@ export function App() {
               activeShop={auth.activeShop}
               syncStatus={syncStatus}
               onOpenCloudModal={() => setShowAuthModal(true)}
+              onOpenLanding={() => {
+                setShowLanding(true);
+                window.scrollTo({ top: 0, behavior: 'instant' });
+              }}
               onUpdateSettings={(patch) => {
                 store.updateSettings(patch);
                 if (patch.shopName && auth.activeShop) {

@@ -307,7 +307,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
         </div>
 
         <div className="cash-line">
-          <label htmlFor="opening-cash">Fond de caisse du matin</label>
+          <label htmlFor="opening-cash">Fond de caisse (départ)</label>
           <div className="cash-input-wrap">
             <input
               id="opening-cash"
@@ -391,7 +391,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
         {/* Argent réellement compté */}
         <div className="cash-line" style={{ marginTop: 4 }}>
           <label htmlFor="counted-cash">
-            <strong>Argent compté le soir</strong>
+            <strong>Argent compté en caisse</strong>
           </label>
           <div className="cash-input-wrap">
             <input
@@ -499,7 +499,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                 <CheckCircle2 size={20} />
                 <div>
                   <strong>Caisse exacte ! (0 HTG d'écart)</strong>
-                  <div className="tiny">Tout correspond parfaitement, tu peux rentrer tranquille.</div>
+                  <div className="tiny">Tout correspond parfaitement, aucun écart détecté.</div>
                 </div>
               </>
             ) : totals.cashDifference < 0 ? (
@@ -526,10 +526,10 @@ export const ControlTab: React.FC<ControlTabProps> = ({
           </div>
         )}
 
-        {/* Note libre du soir */}
+        {/* Note libre */}
         <div>
           <label className="field-label" htmlFor="day-note">
-            Note / Remarque pour le patron (optionnel)
+            Note / Remarque (optionnel)
           </label>
           <input
             id="day-note"

@@ -51,11 +51,11 @@ export type BillCounts = Record<BillDenomination, number>;
 export interface CurrentDayState {
   dateKey: string; // YYYY-MM-DD
   sales: SaleEntry[];
-  openingCash: number; // Fond de caisse du matin (HTG)
-  countedCash: number | null; // Argent compté le soir (HTG)
+  openingCash: number; // Fond de caisse de départ (HTG)
+  countedCash: number | null; // Argent compté en caisse (HTG)
   billCounts: BillCounts;
   expenses: CashExpense[];
-  checkedSummaryKeys: string[]; // Cases cochées lors du contrôle du soir
+  checkedSummaryKeys: string[]; // Cases cochées lors du contrôle
   note: string;
 }
 

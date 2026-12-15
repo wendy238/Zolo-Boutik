@@ -1,11 +1,11 @@
 # Zolo Boutik
 
-Application web mobile (PWA) de saisie des ventes en 1 clic et de **contrôle du soir automatique** en Gourdes (HTG), conçue pour les boutiques locales.
+Application web mobile (PWA) pour gérer tes ventes et ta caisse depuis ton téléphone en Gourdes (HTG), conçue pour les boutiques locales.
 
 ## Fonctionnalités
 - **Vendre (1-Clic)** : recherche rapide, filtres par catégorie avec icônes, ajout en 1 tap avec bouton Annuler, quantité multiple (`+N`), produit hors catalogue et journal chronologique.
-- **Contrôle du soir** : regroupement et tri automatique par produit, pointage visuel, contrôle de caisse avec **compteur de billets HTG** (`1000, 500, 250, 100, 50, 25, 10, 5 G`), sorties/dépenses, export WhatsApp et impression/PDF.
-- **Stock** : catalogue produits, prix, stock du matin → vendu → restant, alertes stock bas et réapprovisionnement rapide.
+- **Contrôle & Caisse** : regroupement et tri automatique par produit, pointage visuel, contrôle de caisse avec **compteur de billets HTG** (`1000, 500, 250, 100, 50, 25, 10, 5 G`), sorties/dépenses, export WhatsApp et impression/PDF.
+- **Stock** : catalogue produits, prix, stock de départ → vendu → restant, alertes stock bas et réapprovisionnement rapide.
 - **Multi-boutiques & Hors-ligne** : synchronisation temps réel via Supabase (chaque boutique a son propre **Code Boutique** ex. `ZOLO-4829` pour connecter les vendeuses et le patron) + cache local hors-ligne.
 
 ## Configuration Supabase

@@ -160,7 +160,7 @@ export function buildWhatsAppReport(params: {
   const diff = countedCash !== null ? countedCash - expectedCash : null;
 
   const lines: string[] = [];
-  lines.push(`*CONTRÔLE DU SOIR — ${settings.shopName || 'Zolo Boutik'}*`);
+  lines.push(`*BILAN DES VENTES — ${settings.shopName || 'Zolo Boutik'}*`);
   lines.push(`Date : ${formatDateFr(dateKey)}`);
   if (settings.sellerName) {
     lines.push(`Vendeuse : ${settings.sellerName}`);
