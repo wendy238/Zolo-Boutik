@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Minus,
+  PackagePlus,
   Plus,
   Search,
   Trash2,
@@ -32,7 +33,7 @@ interface SellTabProps {
   }) => void;
   onRemoveSale: (saleId: string) => void;
   onUpdateSaleQuantity: (saleId: string, qty: number) => void;
-  onRestoreDefaultCatalog?: () => void;
+  onAddFirstProduct: () => void;
 }
 
 export const SellTab: React.FC<SellTabProps> = ({
@@ -42,7 +43,7 @@ export const SellTab: React.FC<SellTabProps> = ({
   onAddCustomSale,
   onRemoveSale,
   onUpdateSaleQuantity,
-  onRestoreDefaultCatalog,
+  onAddFirstProduct,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
@@ -124,158 +125,170 @@ export const SellTab: React.FC<SellTabProps> = ({
 
   return (
     <div className="stack-md">
-      {/* Barre de recherche + Produit ponctuel */}
-      <div className="search-row">
-        <div className="input-icon-wrap flex-1">
-          <Search size={17} className="input-icon" />
-          <input
-            type="text"
-            className="input with-icon"
-            placeholder="Chercher un produit (cola, dlo, riz…)"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          {search && (
-            <button
-              type="button"
-              className="input-clear"
-              onClick={() => setSearch('')}
-              aria-label="Effacer"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="btn btn-secondary btn-icon-text"
-          onClick={() => setShowCustomModal(true)}
-        >
-          <Plus size={17} />
-          <span>Autre</span>
-        </button>
-      </div>
-
-      {/* Filtres catégories */}
-      <div className="pill-scroll">
-        <button
-          type="button"
-          className={`pill ${selectedCategory === 'all' ? 'active' : ''}`}
-          onClick={() => setSelectedCategory('all')}
-        >
-          Tout ({products.length})
-        </button>
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            className={`pill ${selectedCategory === cat.id ? 'active' : ''}`}
-            onClick={() => setSelectedCategory(cat.id)}
-          >
-            <CategoryIcon category={cat.id} size={14} />
-            <span>{cat.shortLabel}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Grille 1-Clic */}
-      {filteredProducts.length === 0 ? (
-        <div className="empty-card">
-          <p className="empty-title">Aucun produit trouvé</p>
-          <p className="muted">
-            Ajoute un produit ponctuel ou crée tes articles dans l'onglet Stock.
-          </p>
-          <div className="row-gap" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setCustomName(search.trim());
-                setShowCustomModal(true);
-              }}
-            >
-              <Plus size={16} /> Ajouter « {search.trim() || 'un produit'} »
-            </button>
-            {products.length === 0 && onRestoreDefaultCatalog && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={onRestoreDefaultCatalog}
-              >
-                Charger 16 produits courants
-              </button>
-            )}
+      {products.length === 0 ? (
+        <div className="empty-card empty-welcome">
+          <div className="empty-icon-circle">
+            <PackagePlus size={26} />
           </div>
+          <p className="empty-title">Ta boutique est prête !</p>
+          <p className="muted small" style={{ maxWidth: 320, margin: 0 }}>
+            Ajoute tes propres produits avec leurs prix en HTG pour commencer à enregistrer tes
+            ventes en 1 clic.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-lg"
+            style={{ marginTop: 6 }}
+            onClick={onAddFirstProduct}
+          >
+            <Plus size={17} /> Ajouter mon premier produit
+          </button>
         </div>
       ) : (
-        <div className="product-grid">
-          {filteredProducts.map((product) => {
-            const cat = CATEGORY_MAP[product.category];
-            const soldToday = soldByProduct[product.id] || 0;
-            const remaining =
-              product.openingStock !== null
-                ? product.openingStock + product.restockedToday - soldToday
-                : null;
-            const isLow =
-              remaining !== null && remaining <= product.lowStockThreshold && remaining > 0;
-            const isOut = remaining !== null && remaining <= 0;
+        <>
+          {/* Barre de recherche + Produit ponctuel */}
+          <div className="search-row">
+            <div className="input-icon-wrap flex-1">
+              <Search size={17} className="input-icon" />
+              <input
+                type="text"
+                className="input with-icon"
+                placeholder="Chercher un produit…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className="input-clear"
+                  onClick={() => setSearch('')}
+                  aria-label="Effacer"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon-text"
+              onClick={() => setShowCustomModal(true)}
+            >
+              <Plus size={17} />
+              <span>Autre</span>
+            </button>
+          </div>
 
-            return (
-              <div
-                key={product.id}
-                role="button"
-                tabIndex={0}
-                className={`product-card ${justTappedId === product.id ? 'tapped' : ''}`}
-                onClick={() => handleTapProduct(product)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleTapProduct(product);
-                  }
+          {/* Filtres catégories */}
+          <div className="pill-scroll">
+            <button
+              type="button"
+              className={`pill ${selectedCategory === 'all' ? 'active' : ''}`}
+              onClick={() => setSelectedCategory('all')}
+            >
+              Tout ({products.length})
+            </button>
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`pill ${selectedCategory === cat.id ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(cat.id)}
+              >
+                <CategoryIcon category={cat.id} size={14} />
+                <span>{cat.shortLabel}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Grille 1-Clic */}
+          {filteredProducts.length === 0 ? (
+            <div className="empty-card">
+              <p className="empty-title">Aucun produit trouvé</p>
+              <p className="muted">
+                Ajoute ce produit pour l'enregistrer dans ta boutique.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setCustomName(search.trim());
+                  setShowCustomModal(true);
                 }}
               >
-                <div className="product-card-top">
-                  <span
-                    className="cat-chip"
-                    style={{ backgroundColor: cat.bg, color: cat.color }}
+                <Plus size={16} /> Ajouter « {search.trim() || 'un produit'} »
+              </button>
+            </div>
+          ) : (
+            <div className="product-grid">
+              {filteredProducts.map((product) => {
+                const cat = CATEGORY_MAP[product.category];
+                const soldToday = soldByProduct[product.id] || 0;
+                const remaining =
+                  product.openingStock !== null
+                    ? product.openingStock + product.restockedToday - soldToday
+                    : null;
+                const isLow =
+                  remaining !== null && remaining <= product.lowStockThreshold && remaining > 0;
+                const isOut = remaining !== null && remaining <= 0;
+
+                return (
+                  <div
+                    key={product.id}
+                    role="button"
+                    tabIndex={0}
+                    className={`product-card ${justTappedId === product.id ? 'tapped' : ''}`}
+                    onClick={() => handleTapProduct(product)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleTapProduct(product);
+                      }
+                    }}
                   >
-                    <CategoryIcon category={product.category} size={16} />
-                  </span>
-                  <div className="product-card-actions">
-                    {soldToday > 0 && (
-                      <span className="sold-badge" title="Vendus aujourd'hui">
-                        ×{soldToday}
+                    <div className="product-card-top">
+                      <span
+                        className="cat-chip"
+                        style={{ backgroundColor: cat.bg, color: cat.color }}
+                      >
+                        <CategoryIcon category={product.category} size={16} />
                       </span>
-                    )}
-                    <button
-                      type="button"
-                      className="qty-trigger-btn"
-                      onClick={(e) => openQtyModal(e, product)}
-                      title="Saisir plusieurs unités"
-                    >
-                      +N
-                    </button>
+                      <div className="product-card-actions">
+                        {soldToday > 0 && (
+                          <span className="sold-badge" title="Vendus aujourd'hui">
+                            ×{soldToday}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="qty-trigger-btn"
+                          onClick={(e) => openQtyModal(e, product)}
+                          title="Saisir plusieurs unités"
+                        >
+                          +N
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="product-name">{product.name}</div>
+
+                    <div className="product-card-bottom">
+                      <span className="product-price">{formatHTG(product.price)}</span>
+                      {remaining !== null && (
+                        <span
+                          className={`stock-mini ${
+                            isOut ? 'danger' : isLow ? 'warn' : ''
+                          }`}
+                        >
+                          Reste {remaining}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-
-                <div className="product-name">{product.name}</div>
-
-                <div className="product-card-bottom">
-                  <span className="product-price">{formatHTG(product.price)}</span>
-                  {remaining !== null && (
-                    <span
-                      className={`stock-mini ${
-                        isOut ? 'danger' : isLow ? 'warn' : ''
-                      }`}
-                    >
-                      Reste {remaining}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {/* Journal chronologique des dernières ventes (dépliable) */}

@@ -7,8 +7,8 @@ import {
   Cloud,
   KeyRound,
   LogIn,
-  Share2,
-  Smartphone,
+  ShieldCheck,
+  UserPlus,
   Users,
   WifiOff,
   Zap,
@@ -16,16 +16,10 @@ import {
 import { CategoryIcon } from './CategoryIcon';
 
 interface LandingPageProps {
-  isAuthenticated: boolean;
-  onEnterApp: () => void;
-  onOpenAuth: () => void;
+  onOpenAuth: (mode: 'login' | 'signup') => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({
-  isAuthenticated,
-  onEnterApp,
-  onOpenAuth,
-}) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
   return (
     <div className="landing-page">
       {/* Header */}
@@ -36,72 +30,77 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </a>
 
           <div className="landing-nav-actions">
-            {!isAuthenticated && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenAuth}>
-                <LogIn size={15} />
-                <span>Connexion</span>
-              </button>
-            )}
-            <button type="button" className="btn btn-primary btn-sm" onClick={onEnterApp}>
-              <span>Ouvrir l'appli</span>
-              <ArrowRight size={15} />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => onOpenAuth('login')}
+            >
+              <LogIn size={15} />
+              <span>Connexion</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenAuth('signup')}
+            >
+              <UserPlus size={15} />
+              <span>S'inscrire</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Hero */}
+      {/* Hero centré */}
       <section id="top" className="landing-hero">
-        <div className="landing-container landing-hero-grid">
-          <div className="landing-hero-copy">
-            <div className="landing-eyebrow">
-              <span className="gold-dot" />
-              <span>Pensé pour les boutiques & commerces</span>
-            </div>
-
-            <h1 className="landing-h1">
-              Gère tes ventes et ta caisse{' '}
-              <span className="text-primary">depuis ton téléphone</span>
-            </h1>
-
-            <p className="landing-subtitle">
-              Fini les feuilles mélangées et les calculs à la main. Enregistre chaque vente en 1
-              clic, obtiens automatiquement ton bilan trié par produit et contrôle ta caisse en
-              Gourdes (HTG) — même sans internet.
-            </p>
-
-            <div className="landing-cta-row">
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                onClick={isAuthenticated ? onEnterApp : onOpenAuth}
-              >
-                <span>{isAuthenticated ? 'Accéder à ma boutique' : 'Créer ma boutique'}</span>
-                <ArrowRight size={17} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                onClick={onEnterApp}
-              >
-                <span>Essayer sans compte</span>
-              </button>
-            </div>
-
-            <div className="landing-trust-list">
-              <span>
-                <CheckCircle2 size={15} className="text-primary" /> Gratuit
-              </span>
-              <span>
-                <WifiOff size={15} className="text-primary" /> Marche hors-ligne
-              </span>
-              <span>
-                <Smartphone size={15} className="text-primary" /> Installable sur téléphone
-              </span>
-            </div>
+        <div className="landing-container landing-hero-centered">
+          <div className="landing-eyebrow">
+            <span className="gold-dot" />
+            <span>Pensé pour les boutiques & commerces</span>
           </div>
 
-          {/* Aperçu mobile réaliste */}
+          <h1 className="landing-h1">
+            Gère tes ventes et ta caisse{' '}
+            <span className="text-primary">depuis ton téléphone</span>
+          </h1>
+
+          <p className="landing-subtitle">
+            Fini les feuilles mélangées et les calculs à la main. Enregistre chaque vente en 1
+            clic, obtiens automatiquement ton bilan trié par produit et contrôle ta caisse en
+            Gourdes (HTG) en toute sécurité.
+          </p>
+
+          <div className="landing-cta-row centered">
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={() => onOpenAuth('signup')}
+            >
+              <span>Créer un compte gratuitement</span>
+              <ArrowRight size={17} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-lg"
+              onClick={() => onOpenAuth('login')}
+            >
+              <LogIn size={16} />
+              <span>Se connecter</span>
+            </button>
+          </div>
+
+          <div className="landing-trust-list centered">
+            <span>
+              <ShieldCheck size={15} className="text-primary" /> Données sauvegardées dans le cloud
+            </span>
+            <span>
+              <WifiOff size={15} className="text-primary" /> Résiste aux coupures internet
+            </span>
+            <span>
+              <Users size={15} className="text-primary" /> Multi-boutiques & équipe
+            </span>
+          </div>
+
+          {/* Aperçu mobile centré */}
           <div className="landing-phone-wrap" aria-hidden="true">
             <div className="phone-mockup">
               <div className="phone-notch" />
@@ -109,7 +108,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="mock-topbar">
                   <div className="row-gap-xs">
                     <img src="/logo.png" alt="" className="mock-logo" />
-                    <div>
+                    <div style={{ textAlign: 'left' }}>
                       <div className="mock-shop">Ma Boutique</div>
                       <div className="mock-sync">
                         <Cloud size={10} /> Synchronisée
@@ -161,7 +160,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <div className="mock-verdict">
                   <CheckCircle2 size={16} />
-                  <div>
+                  <div style={{ textAlign: 'left' }}>
                     <strong>Caisse exacte (0 HTG d'écart)</strong>
                     <span>Billets vérifiés • Prêt à partager</span>
                   </div>
@@ -169,7 +168,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <div className="mock-code-chip">
                   <KeyRound size={12} />
-                  <span>Code équipe :</span>
+                  <span>Code boutique :</span>
                   <strong>ZOLO-4829</strong>
                 </div>
               </div>
@@ -189,7 +188,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="landing-features-grid">
-            <div className="feature-card">
+            <div className="feature-card centered">
               <div className="feature-icon">
                 <Zap size={20} />
               </div>
@@ -200,7 +199,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
             </div>
 
-            <div className="feature-card">
+            <div className="feature-card centered">
               <div className="feature-icon">
                 <ClipboardCheck size={20} />
               </div>
@@ -211,7 +210,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
             </div>
 
-            <div className="feature-card">
+            <div className="feature-card centered">
               <div className="feature-icon">
                 <Banknote size={20} />
               </div>
@@ -222,14 +221,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
             </div>
 
-            <div className="feature-card">
+            <div className="feature-card centered">
               <div className="feature-icon">
                 <Users size={20} />
               </div>
-              <h3>Multi-téléphones & Hors-ligne</h3>
+              <h3>Multi-téléphones & sauvegarde cloud</h3>
               <p>
                 Partage ton Code Boutique avec tes collègues ou le patron pour synchroniser en
-                direct. En cas de coupure réseau, tout reste sauvegardé.
+                direct. Tes ventes et ton historique restent toujours protégés.
               </p>
             </div>
           </div>
@@ -245,15 +244,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <div className="landing-steps-grid">
-            <div className="step-card">
+            <div className="step-card centered">
               <span className="step-num">01</span>
-              <h3>Ajoute tes produits</h3>
+              <h3>Crée ton compte et ta boutique</h3>
               <p>
-                Définis tes articles, leurs prix en HTG et ton stock de départ (ou commence avec
-                notre liste de produits courants).
+                Inscris-toi en quelques secondes, nomme ta boutique et ajoute tes propres produits
+                avec leurs prix en HTG.
               </p>
             </div>
-            <div className="step-card">
+            <div className="step-card centered">
               <span className="step-num">02</span>
               <h3>Encaisse en 1 tap</h3>
               <p>
@@ -261,7 +260,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 se mettent à jour tout seuls.
               </p>
             </div>
-            <div className="step-card">
+            <div className="step-card centered">
               <span className="step-num">03</span>
               <h3>Contrôle & partage</h3>
               <p>
@@ -273,38 +272,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Final CTA */}
+      {/* Final CTA centré */}
       <section className="landing-section">
         <div className="landing-container">
-          <div className="landing-cta-box">
+          <div className="landing-cta-box centered">
             <div className="landing-cta-text">
               <h2>Prêt à simplifier la gestion de ta boutique ?</h2>
               <p>
-                Crée ton espace boutique gratuitement ou teste immédiatement en mode local sur ton
-                téléphone.
+                Crée ton compte gratuitement pour sauvegarder tes produits, tes ventes et ta caisse
+                sans jamais rien perdre.
               </p>
             </div>
-            <div className="landing-cta-actions">
-              <button type="button" className="btn btn-cta-white btn-lg" onClick={onEnterApp}>
-                <span>Ouvrir Zolo Boutik</span>
+            <div className="landing-cta-actions centered">
+              <button
+                type="button"
+                className="btn btn-cta-white btn-lg"
+                onClick={() => onOpenAuth('signup')}
+              >
+                <span>Créer mon compte</span>
                 <ArrowRight size={17} />
               </button>
               <button
                 type="button"
                 className="btn btn-cta-ghost btn-lg"
-                onClick={onOpenAuth}
+                onClick={() => onOpenAuth('login')}
               >
-                <Share2 size={16} />
-                <span>Rejoindre avec un code</span>
+                <LogIn size={16} />
+                <span>Déjà un compte ? Connexion</span>
               </button>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Footer */}
+      {/* Footer centré */}
       <footer className="landing-footer">
-        <div className="landing-container landing-footer-inner">
+        <div className="landing-container landing-footer-inner centered">
           <img src="/logo-full.png" alt="Zolo Boutik" className="landing-footer-logo" />
           <span className="muted small">
             Gère tes ventes, ton stock et ta caisse simplement depuis ton téléphone.

@@ -2,59 +2,56 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   Cloud,
+  Download,
   History,
   Package,
   RefreshCw,
+  Settings,
   ShoppingBag,
+  Smartphone,
   Undo2,
-  Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import type { TabId } from './types';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { formatDateFr, formatHTG } from './utils/format';
 import { computeDayTotals, computeProductSummary } from './utils/summary';
 import { SellTab } from './components/SellTab';
 import { ControlTab } from './components/ControlTab';
 import { StockTab } from './components/StockTab';
 import { HistoryTab } from './components/HistoryTab';
+import { SettingsTab } from './components/SettingsTab';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
 import { LandingPage } from './components/LandingPage';
-
-const ENTERED_APP_KEY = 'zolo_boutik_entered_app';
-
-function isInstalledPwa(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
 
 interface ToastState {
   message: string;
   undoSaleId?: string;
 }
 
+const INSTALL_DISMISSED_KEY = 'zolo_boutik_install_banner_dismissed';
+
 export function App() {
   const auth = useCloudAuth();
+  const pwa = usePwaInstall();
   const store = useBoutikStore({
     activeShop: auth.activeShop,
     sellerName: auth.displayName,
   });
   const { data, syncStatus } = store;
 
-  const [showLanding, setShowLanding] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('home') === '1') return true;
-    if (isInstalledPwa()) return false;
-    return localStorage.getItem(ENTERED_APP_KEY) !== '1';
-  });
   const [activeTab, setActiveTab] = useState<TabId>('sell');
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('signup');
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [openAddProductSignal, setOpenAddProductSignal] = useState(0);
+  const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
+  const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(
+    () => sessionStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
+  );
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
@@ -76,35 +73,21 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
 
-  // Si l'utilisateur est déjà connecté sur Supabase, entrer directement dans l'appli (sauf ?home=1)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (auth.user && params.get('home') !== '1') {
-      localStorage.setItem(ENTERED_APP_KEY, '1');
-      setShowLanding(false);
-    }
-  }, [auth.user]);
-
-  // Si l'utilisateur vient de se connecter mais n'a encore rejoint/créé aucune boutique, ouvrir le choix de boutique
-  useEffect(() => {
-    if (!auth.authLoading && auth.user && auth.shops.length === 0) {
-      setShowAuthModal(true);
-    }
-  }, [auth.authLoading, auth.user, auth.shops.length]);
-
-  const enterApp = (openAuth = false) => {
-    localStorage.setItem(ENTERED_APP_KEY, '1');
-    setShowLanding(false);
-    if (openAuth) setShowAuthModal(true);
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  };
-
   const notify = (message: string, undoSaleId?: string) => {
     setToast({ message, undoSaleId });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => {
       setToast(null);
     }, undoSaleId ? 3800 : 2800);
+  };
+
+  const handleInstallAppClick = async () => {
+    const outcome = await pwa.triggerInstall();
+    if (outcome === 'accepted') {
+      notify("Zolo Boutik s'installe sur ton écran d'accueil !");
+    } else if (outcome === 'manual') {
+      setShowInstallGuideModal(true);
+    }
   };
 
   const summaryRows = useMemo(
@@ -117,31 +100,50 @@ export function App() {
     [data.currentDay, summaryRows],
   );
 
-  if (showLanding) {
+  // Chargement initial de la session
+  if (auth.authLoading) {
+    return (
+      <div className="splash-screen">
+        <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
+        <span className="muted small">Chargement de Zolo Boutik…</span>
+      </div>
+    );
+  }
+
+  // Utilisateur non connecté OU connecté mais sans boutique configurée -> Landing Page + Auth/Création boutique
+  const needsShopSetup = Boolean(auth.user && !auth.activeShop);
+  if (!auth.user || needsShopSetup) {
     return (
       <>
         <LandingPage
-          isAuthenticated={Boolean(auth.user)}
-          onEnterApp={() => enterApp(false)}
-          onOpenAuth={() => enterApp(true)}
+          onOpenAuth={(mode) => {
+            setAuthModalMode(mode);
+            setShowAuthModal(true);
+          }}
         />
         <ShopAuthModal
-          isOpen={showAuthModal}
+          isOpen={showAuthModal || needsShopSetup}
+          initialMode={authModalMode}
+          canClose={!needsShopSetup}
           onClose={() => setShowAuthModal(false)}
           isSupabaseConfigured={auth.isSupabaseConfigured}
           user={auth.user}
-          shops={auth.shops}
-          activeShop={auth.activeShop}
-          members={auth.members}
           displayName={auth.displayName}
-          onSelectShop={auth.selectShop}
           onSignIn={auth.signIn}
           onSignUp={auth.signUp}
-          onSignOut={auth.signOut}
+          onSignOut={async () => {
+            await auth.signOut();
+            setShowAuthModal(false);
+          }}
           onCreateShop={auth.createShop}
           onJoinShop={auth.joinShop}
           onNotify={notify}
         />
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.message}</span>
+          </div>
+        )}
       </>
     );
   }
@@ -155,8 +157,8 @@ export function App() {
             <button
               type="button"
               className="brand-block brand-trigger"
-              onClick={() => setShowAuthModal(true)}
-              title="Compte & Multi-appareils Zolo Boutik"
+              onClick={() => setActiveTab('settings')}
+              title="Paramètres de la boutique"
             >
               <img src="/logo.png" alt="Zolo Boutik" className="brand-logo-img" />
               <div className="brand-text-wrap">
@@ -170,20 +172,13 @@ export function App() {
                     <span className="status-chip ok" title="Synchronisé en temps réel">
                       <Cloud size={10} /> Sync
                     </span>
-                  ) : syncStatus === 'syncing' ? (
+                  ) : (
                     <span className="status-chip info" title="Synchronisation en cours">
                       <RefreshCw size={10} className="spin" />
                     </span>
-                  ) : (
-                    <span className="status-chip neutral" title="Connecter plusieurs téléphones">
-                      <Users size={10} /> Équipe
-                    </span>
                   )}
                 </div>
-                <div className="brand-sub">
-                  {formatDateFr(data.currentDay.dateKey)}
-                  {auth.activeShop ? ` • ${auth.activeShop.inviteCode}` : ''}
-                </div>
+                <div className="brand-sub">{formatDateFr(data.currentDay.dateKey)}</div>
               </div>
             </button>
 
@@ -201,6 +196,42 @@ export function App() {
 
         {/* Contenu principal */}
         <main className="main-content">
+          {/* Bannière « Télécharger l'application » visible uniquement une fois connecté et si pas encore installée */}
+          {!pwa.isInstalled && !installBannerDismissed && activeTab !== 'settings' && (
+            <div className="install-banner">
+              <div className="row-gap-xs flex-1">
+                <div className="install-banner-icon">
+                  <Smartphone size={17} />
+                </div>
+                <div className="install-banner-text">
+                  <strong>Télécharger l'application</strong>
+                  <span>Ajoute Zolo Boutik sur l'écran d'accueil de ton téléphone</span>
+                </div>
+              </div>
+              <div className="row-gap-xs">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleInstallAppClick}
+                >
+                  <Download size={14} /> Installer
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 28, height: 28 }}
+                  aria-label="Masquer"
+                  onClick={() => {
+                    sessionStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+                    setInstallBannerDismissed(true);
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'sell' && (
             <SellTab
               products={data.products}
@@ -224,9 +255,9 @@ export function App() {
                 notify('Vente supprimée.');
               }}
               onUpdateSaleQuantity={store.updateSaleQuantity}
-              onRestoreDefaultCatalog={() => {
-                store.restoreDefaultCatalog();
-                notify('16 produits courants chargés !');
+              onAddFirstProduct={() => {
+                setActiveTab('stock');
+                setOpenAddProductSignal((n) => n + 1);
               }}
             />
           )}
@@ -265,7 +296,7 @@ export function App() {
               onRestockProduct={store.restockProduct}
               onDeleteProduct={store.deleteProduct}
               onClearCatalog={store.clearCatalog}
-              onRestoreDefaultCatalog={store.restoreDefaultCatalog}
+              openAddSignal={openAddProductSignal}
               onNotify={notify}
             />
           )}
@@ -273,14 +304,25 @@ export function App() {
           {activeTab === 'history' && (
             <HistoryTab
               history={data.history}
-              settings={data.settings}
+              onDeleteRecord={store.deleteHistoryRecord}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsTab
+              user={auth.user}
+              shops={auth.shops}
               activeShop={auth.activeShop}
+              members={auth.members}
+              settings={data.settings}
               syncStatus={syncStatus}
-              onOpenCloudModal={() => setShowAuthModal(true)}
-              onOpenLanding={() => {
-                setShowLanding(true);
-                window.scrollTo({ top: 0, behavior: 'instant' });
-              }}
+              canNativeInstall={pwa.canNativeInstall}
+              isInstalled={pwa.isInstalled}
+              onTriggerInstall={pwa.triggerInstall}
+              onSelectShop={auth.selectShop}
+              onCreateShop={auth.createShop}
+              onJoinShop={auth.joinShop}
               onUpdateSettings={(patch) => {
                 store.updateSettings(patch);
                 if (patch.shopName && auth.activeShop) {
@@ -290,13 +332,56 @@ export function App() {
                   auth.setDisplayName(patch.sellerName);
                 }
               }}
-              onDeleteRecord={store.deleteHistoryRecord}
               onExportBackup={store.exportBackupJson}
               onImportBackup={store.importBackupJson}
+              onSignOut={async () => {
+                await auth.signOut();
+                setActiveTab('sell');
+              }}
               onNotify={notify}
             />
           )}
         </main>
+
+        {/* Modal guide d'installation (iPhone / navigateurs sans prompt automatique) */}
+        {showInstallGuideModal && (
+          <div className="modal-backdrop" onClick={() => setShowInstallGuideModal(false)}>
+            <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>Télécharger Zolo Boutik</h3>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowInstallGuideModal(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <p className="muted small" style={{ margin: 0 }}>
+                Ajoute <strong>Zolo Boutik</strong> sur ton écran d'accueil pour l'ouvrir en 1
+                clic comme une vraie application :
+              </p>
+              <ul className="guide-list">
+                <li>
+                  <strong>Android (Chrome)</strong> : appuie sur les 3 points ⋮ en haut à droite →{' '}
+                  <em>« Installer l'application »</em> ou{' '}
+                  <em>« Ajouter à l'écran d'accueil »</em>.
+                </li>
+                <li>
+                  <strong>iPhone (Safari)</strong> : appuie sur le bouton Partager en bas de
+                  l'écran → <em>« Sur l'écran d'accueil »</em>.
+                </li>
+              </ul>
+              <button
+                type="button"
+                className="btn btn-primary btn-full"
+                onClick={() => setShowInstallGuideModal(false)}
+              >
+                Compris
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Toast avec bouton Annuler */}
         {toast && (
@@ -317,14 +402,14 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation inférieure mobile */}
+        {/* Navigation inférieure mobile (5 onglets dont Paramètres) */}
         <nav className="bottom-nav" aria-label="Navigation principale">
           <button
             type="button"
             className={`nav-item ${activeTab === 'sell' ? 'active' : ''}`}
             onClick={() => setActiveTab('sell')}
           >
-            <ShoppingBag size={21} />
+            <ShoppingBag size={20} />
             <span>Vendre</span>
           </button>
 
@@ -334,7 +419,7 @@ export function App() {
             onClick={() => setActiveTab('control')}
           >
             <div className="nav-icon-wrap">
-              <ClipboardCheck size={21} />
+              <ClipboardCheck size={20} />
               {dayTotals.totalItems > 0 && (
                 <span className="nav-badge">{dayTotals.totalItems}</span>
               )}
@@ -347,7 +432,7 @@ export function App() {
             className={`nav-item ${activeTab === 'stock' ? 'active' : ''}`}
             onClick={() => setActiveTab('stock')}
           >
-            <Package size={21} />
+            <Package size={20} />
             <span>Stock</span>
           </button>
 
@@ -356,29 +441,19 @@ export function App() {
             className={`nav-item ${activeTab === 'history' ? 'active' : ''}`}
             onClick={() => setActiveTab('history')}
           >
-            <History size={21} />
+            <History size={20} />
             <span>Historique</span>
           </button>
-        </nav>
 
-        {/* Modal Compte & Multi-Boutiques */}
-        <ShopAuthModal
-          isOpen={showAuthModal}
-          onClose={() => setShowAuthModal(false)}
-          isSupabaseConfigured={auth.isSupabaseConfigured}
-          user={auth.user}
-          shops={auth.shops}
-          activeShop={auth.activeShop}
-          members={auth.members}
-          displayName={auth.displayName}
-          onSelectShop={auth.selectShop}
-          onSignIn={auth.signIn}
-          onSignUp={auth.signUp}
-          onSignOut={auth.signOut}
-          onCreateShop={auth.createShop}
-          onJoinShop={auth.joinShop}
-          onNotify={notify}
-        />
+          <button
+            type="button"
+            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            <Settings size={20} />
+            <span>Paramètres</span>
+          </button>
+        </nav>
       </div>
 
       {/* Vue dédiée à l'impression / export PDF */}

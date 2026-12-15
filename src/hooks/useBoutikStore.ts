@@ -12,7 +12,6 @@ import type {
   ShopSettings,
   SyncStatus,
 } from '../types';
-import { DEFAULT_PRODUCTS } from '../data/defaultCatalog';
 import { supabase } from '../lib/supabase';
 import { generateId, getTodayKey } from '../utils/format';
 import {
@@ -51,7 +50,7 @@ function createInitialData(shop: ShopInfo | null, sellerName: string): BoutikDat
       sellerName,
       currency: shop?.currency || 'HTG',
     },
-    products: shop ? [] : DEFAULT_PRODUCTS,
+    products: [],
     currentDay: createFreshDay(),
     history: [],
   };
@@ -828,29 +827,6 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     }
   }, [shopId]);
 
-  const restoreDefaultCatalog = useCallback(() => {
-    setData((prev) => ({ ...prev, products: DEFAULT_PRODUCTS }));
-    if (supabase && shopId && navigator.onLine) {
-      supabase
-        .from('shop_products')
-        .upsert(
-          DEFAULT_PRODUCTS.map((p) => ({
-            id: p.id,
-            shop_id: shopId,
-            name: p.name,
-            aliases: p.aliases,
-            category: p.category,
-            price: p.price,
-            opening_stock: p.openingStock,
-            restocked_today: p.restockedToday,
-            low_stock_threshold: p.lowStockThreshold,
-            created_at: p.createdAt,
-          })),
-        )
-        .then();
-    }
-  }, [shopId]);
-
   const closeCurrentDay = useCallback(
     (carryOverStock = true): ClosedDayRecord => {
       const prev = dataRef.current;
@@ -1060,7 +1036,6 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     restockProduct,
     deleteProduct,
     clearCatalog,
-    restoreDefaultCatalog,
     closeCurrentDay,
     clearCurrentDaySales,
     deleteHistoryRecord,

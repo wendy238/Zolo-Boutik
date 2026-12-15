@@ -1,32 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   Building2,
-  Check,
   Cloud,
   CloudOff,
-  Copy,
   KeyRound,
   LogIn,
   LogOut,
   Plus,
-  Share2,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
-import type { ShopInfo, ShopMemberInfo } from '../types';
+import type { ShopInfo } from '../types';
 
 interface ShopAuthModalProps {
   isOpen: boolean;
+  initialMode?: 'login' | 'signup';
+  canClose: boolean;
   onClose: () => void;
   isSupabaseConfigured: boolean;
   user: User | null;
-  shops: ShopInfo[];
-  activeShop: ShopInfo | null;
-  members: ShopMemberInfo[];
   displayName: string;
-  onSelectShop: (shopId: string) => void;
   onSignIn: (email: string, password: string) => Promise<{ error: string | null }>;
   onSignUp: (
     email: string,
@@ -47,14 +41,12 @@ interface ShopAuthModalProps {
 
 export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   isOpen,
+  initialMode = 'login',
+  canClose,
   onClose,
   isSupabaseConfigured,
   user,
-  shops,
-  activeShop,
-  members,
   displayName,
-  onSelectShop,
   onSignIn,
   onSignUp,
   onSignOut,
@@ -62,7 +54,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   onJoinShop,
   onNotify,
 }) => {
-  const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
+  const [authTab, setAuthTab] = useState<'login' | 'signup'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [nameInput, setNameInput] = useState(displayName);
@@ -70,11 +62,23 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Actions boutique quand connecté
-  const [shopAction, setShopAction] = useState<'none' | 'create' | 'join'>('none');
+  // Choix Créer / Rejoindre une boutique quand l'utilisateur vient de se connecter sans boutique
+  const [shopAction, setShopAction] = useState<'create' | 'join'>('create');
   const [newShopName, setNewShopName] = useState('');
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [memberNameInput, setMemberNameInput] = useState(displayName);
+
+  useEffect(() => {
+    setAuthTab(initialMode);
+    setErrorMsg(null);
+    setInfoMsg(null);
+  }, [initialMode, isOpen]);
+
+  useEffect(() => {
+    if (displayName && !memberNameInput) {
+      setMemberNameInput(displayName);
+    }
+  }, [displayName, memberNameInput]);
 
   if (!isOpen) return null;
 
@@ -120,7 +124,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
       else if (res.shop) {
         onNotify(`Boutique « ${res.shop.name} » créée ! Code : ${res.shop.inviteCode}`);
         setNewShopName('');
-        setShopAction('none');
+        onClose();
       }
     } finally {
       setBusy(false);
@@ -138,69 +142,51 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
       else if (res.shop) {
         onNotify(`Connecté à la boutique « ${res.shop.name} » !`);
         setInviteCodeInput('');
-        setShopAction('none');
+        onClose();
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCopyInviteCode = async (shop: ShopInfo) => {
-    try {
-      await navigator.clipboard.writeText(shop.inviteCode);
-      onNotify(`Code ${shop.inviteCode} copié !`);
-    } catch {
-      onNotify(`Code boutique : ${shop.inviteCode}`);
-    }
-  };
-
-  const handleShareInvite = async (shop: ShopInfo) => {
-    const text = `Rejoins notre boutique "${shop.name}" sur Zolo Boutik !\nCode boutique : ${shop.inviteCode}\nLien : ${window.location.origin}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: `Zolo Boutik — ${shop.name}`, text });
-        return;
-      } catch {
-        // annulé
-      }
-    }
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-  };
-
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onClick={() => {
+        if (canClose) onClose();
+      }}
+    >
       <div className="modal-sheet modal-tall" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div className="row-gap-xs">
-            <img src="/logo-full.png" alt="Zolo Boutik" className="modal-wordmark" />
-          </div>
-          <button type="button" className="icon-btn" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <img src="/logo-full.png" alt="Zolo Boutik" className="modal-wordmark" />
+          {canClose && (
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Fermer">
+              <X size={18} />
+            </button>
+          )}
         </div>
 
         <div className="modal-scroll-body stack-sm">
           {!isSupabaseConfigured ? (
-            <div className="stack-sm">
-              <div className="info-banner">
-                <CloudOff size={18} className="info-banner-icon" />
-                <div>
-                  <strong>Mode local actif sur ce téléphone</strong>
-                  <p>
-                    Toutes les données sont enregistrées directement sur cet appareil. Pour
-                    connecter plusieurs téléphones (vendeuses + patron) sur la même boutique,
-                    ajoute tes clés Supabase dans le fichier <code>.env</code> (voir{' '}
-                    <code>.env.example</code> et <code>supabase/schema.sql</code>).
-                  </p>
-                </div>
+            <div className="info-banner">
+              <CloudOff size={18} className="info-banner-icon" />
+              <div>
+                <strong>Configuration serveur requise</strong>
+                <p>
+                  Les variables Supabase (<code>VITE_SUPABASE_URL</code> et{' '}
+                  <code>VITE_SUPABASE_ANON_KEY</code>) ne sont pas encore configurées sur cet
+                  environnement.
+                </p>
               </div>
-              <button type="button" className="btn btn-primary btn-full" onClick={onClose}>
-                Continuer en mode local
-              </button>
             </div>
           ) : !user ? (
             /* ÉCRAN CONNEXION / INSCRIPTION */
             <div className="stack-sm">
+              <p className="muted small" style={{ margin: 0 }}>
+                Connecte-toi pour sauvegarder tes produits, tes ventes et ta caisse sans jamais
+                perdre tes données.
+              </p>
+
               <div className="segmented-control">
                 <button
                   type="button"
@@ -220,7 +206,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                     setErrorMsg(null);
                   }}
                 >
-                  <UserPlus size={15} /> Créer un compte
+                  <UserPlus size={15} /> S'inscrire
                 </button>
               </div>
 
@@ -289,123 +275,39 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                       : 'Créer mon compte'}
                 </button>
               </form>
-
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-                Continuer sans compte (mode local)
-              </button>
             </div>
           ) : (
-            /* UTILISATEUR CONNECTÉ : GESTION DES BOUTIQUES */
+            /* PREMIÈRE CONFIGURATION DE BOUTIQUE APRÈS CONNEXION */
             <div className="stack-sm">
+              <div className="info-banner">
+                <Building2 size={18} className="info-banner-icon" />
+                <div>
+                  <strong>Bienvenue sur Zolo Boutik !</strong>
+                  <p>
+                    Crée ta boutique (elle démarre vierge pour que tu y mettes tes propres
+                    produits) ou rejoins une boutique existante avec son code.
+                  </p>
+                </div>
+              </div>
+
               {errorMsg && <div className="alert-box danger">{errorMsg}</div>}
 
-              {/* Boutique active & code d'invitation */}
-              {activeShop && (
-                <div className="shop-code-card">
-                  <div className="row-between">
-                    <div>
-                      <span className="muted tiny">Boutique active</span>
-                      <div className="shop-code-title">{activeShop.name}</div>
-                    </div>
-                    <span className="sync-pill ok">
-                      <Cloud size={12} /> Synchronisée
-                    </span>
-                  </div>
-
-                  <div className="invite-code-box">
-                    <div>
-                      <span className="tiny muted">Code boutique à partager (collègues / patron)</span>
-                      <div className="invite-code-value">{activeShop.inviteCode}</div>
-                    </div>
-                    <div className="row-gap-xs">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => handleCopyInviteCode(activeShop)}
-                        title="Copier le code"
-                      >
-                        <Copy size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => handleShareInvite(activeShop)}
-                        title="Partager sur WhatsApp"
-                      >
-                        <Share2 size={15} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {members.length > 0 && (
-                    <div className="members-row">
-                      <Users size={14} className="muted" />
-                      <span className="tiny muted">
-                        Équipe ({members.length}) :{' '}
-                        <strong>{members.map((m) => m.displayName).join(', ')}</strong>
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Sélecteur si plusieurs boutiques */}
-              {shops.length > 1 && (
-                <div className="stack-xs">
-                  <span className="field-label">Changer de boutique</span>
-                  {shops.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`shop-list-item ${activeShop?.id === s.id ? 'active' : ''}`}
-                      onClick={() => {
-                        onSelectShop(s.id);
-                        onNotify(`Boutique active : ${s.name}`);
-                      }}
-                    >
-                      <div className="row-gap-xs">
-                        <Building2 size={16} />
-                        <div>
-                          <strong>{s.name}</strong>
-                          <div className="tiny muted">{s.inviteCode}</div>
-                        </div>
-                      </div>
-                      {activeShop?.id === s.id && <Check size={16} className="text-primary" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Créer ou rejoindre une boutique */}
-              {shops.length === 0 && shopAction === 'none' && (
-                <div className="info-banner">
-                  <Building2 size={18} className="info-banner-icon" />
-                  <div>
-                    <strong>Bienvenue sur Zolo Boutik !</strong>
-                    <p>
-                      Crée ta nouvelle boutique (tu recevras un code à partager) ou rejoins une
-                      boutique existante avec son code.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div className="grid-2">
+              <div className="segmented-control">
                 <button
                   type="button"
-                  className={`btn ${shopAction === 'create' ? 'btn-primary' : 'btn-secondary'}`}
+                  className={`seg-btn ${shopAction === 'create' ? 'active' : ''}`}
                   onClick={() => {
-                    setShopAction(shopAction === 'create' ? 'none' : 'create');
+                    setShopAction('create');
                     setErrorMsg(null);
                   }}
                 >
-                  <Plus size={15} /> Créer une boutique
+                  <Plus size={15} /> Créer ma boutique
                 </button>
                 <button
                   type="button"
-                  className={`btn ${shopAction === 'join' ? 'btn-primary' : 'btn-secondary'}`}
+                  className={`seg-btn ${shopAction === 'join' ? 'active' : ''}`}
                   onClick={() => {
-                    setShopAction(shopAction === 'join' ? 'none' : 'join');
+                    setShopAction('join');
                     setErrorMsg(null);
                   }}
                 >
@@ -413,65 +315,81 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                 </button>
               </div>
 
-              {shopAction === 'create' && (
-                <form onSubmit={handleCreateShop} className="card stack-xs">
-                  <label className="field-label" htmlFor="new-shop-name">
-                    Nom de la boutique / magasin
-                  </label>
-                  <input
-                    id="new-shop-name"
-                    type="text"
-                    className="input input-sm"
-                    placeholder="Ex: Boutik Lakay, Mini-Market Soleil…"
-                    value={newShopName}
-                    onChange={(e) => setNewShopName(e.target.value)}
-                    required
-                  />
-                  <label className="field-label" htmlFor="creator-name">
-                    Ton prénom
-                  </label>
-                  <input
-                    id="creator-name"
-                    type="text"
-                    className="input input-sm"
-                    placeholder="Ex: Nadège"
-                    value={memberNameInput}
-                    onChange={(e) => setMemberNameInput(e.target.value)}
-                    required
-                  />
-                  <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
-                    {busy ? 'Création…' : 'Créer et obtenir le code'}
+              {shopAction === 'create' ? (
+                <form onSubmit={handleCreateShop} className="stack-sm">
+                  <div>
+                    <label className="field-label" htmlFor="new-shop-name">
+                      Nom de ta boutique / magasin
+                    </label>
+                    <input
+                      id="new-shop-name"
+                      type="text"
+                      className="input"
+                      placeholder="Ex: Boutik Lakay, Mini-Market Soleil…"
+                      value={newShopName}
+                      onChange={(e) => setNewShopName(e.target.value)}
+                      required
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="creator-name">
+                      Ton prénom
+                    </label>
+                    <input
+                      id="creator-name"
+                      type="text"
+                      className="input"
+                      placeholder="Ex: Nadège"
+                      value={memberNameInput}
+                      onChange={(e) => setMemberNameInput(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-full btn-lg"
+                    disabled={busy}
+                  >
+                    {busy ? 'Création…' : 'Créer ma boutique'}
                   </button>
                 </form>
-              )}
-
-              {shopAction === 'join' && (
-                <form onSubmit={handleJoinShop} className="card stack-xs">
-                  <label className="field-label" htmlFor="join-code">
-                    Code boutique (ex: ZOLO-4829)
-                  </label>
-                  <input
-                    id="join-code"
-                    type="text"
-                    className="input input-sm"
-                    placeholder="ZOLO-XXXX"
-                    value={inviteCodeInput}
-                    onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-                    required
-                  />
-                  <label className="field-label" htmlFor="join-name">
-                    Ton prénom (affiché sur tes ventes)
-                  </label>
-                  <input
-                    id="join-name"
-                    type="text"
-                    className="input input-sm"
-                    placeholder="Ex: Marie, Patron…"
-                    value={memberNameInput}
-                    onChange={(e) => setMemberNameInput(e.target.value)}
-                    required
-                  />
-                  <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+              ) : (
+                <form onSubmit={handleJoinShop} className="stack-sm">
+                  <div>
+                    <label className="field-label" htmlFor="join-code">
+                      Code boutique (ex: ZOLO-4829)
+                    </label>
+                    <input
+                      id="join-code"
+                      type="text"
+                      className="input"
+                      placeholder="ZOLO-XXXX"
+                      value={inviteCodeInput}
+                      onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                      required
+                      autoFocus
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="join-name">
+                      Ton prénom (affiché sur tes ventes)
+                    </label>
+                    <input
+                      id="join-name"
+                      type="text"
+                      className="input"
+                      placeholder="Ex: Marie, Patron…"
+                      value={memberNameInput}
+                      onChange={(e) => setMemberNameInput(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-full btn-lg"
+                    disabled={busy}
+                  >
                     {busy ? 'Connexion…' : 'Rejoindre cette boutique'}
                   </button>
                 </form>
@@ -481,13 +399,13 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
 
               <button
                 type="button"
-                className="btn btn-danger-outline btn-full"
+                className="btn btn-ghost btn-sm danger-text"
                 onClick={async () => {
                   await onSignOut();
-                  onNotify('Déconnecté. Mode local actif.');
+                  onNotify('Déconnecté.');
                 }}
               >
-                <LogOut size={15} /> Se déconnecter
+                <LogOut size={14} /> Se déconnecter ({user.email})
               </button>
             </div>
           )}

@@ -122,4 +122,4 @@ export interface ShopMemberInfo {
 
 export type SyncStatus = 'local' | 'synced' | 'syncing' | 'offline';
 
-export type TabId = 'sell' | 'control' | 'stock' | 'history';
+export type TabId = 'sell' | 'control' | 'stock' | 'history' | 'settings';

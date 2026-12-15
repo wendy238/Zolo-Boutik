@@ -1,10 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Edit3,
   PackagePlus,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   X,
@@ -38,7 +37,7 @@ interface StockTabProps {
   onRestockProduct: (id: string, qty: number) => void;
   onDeleteProduct: (id: string) => void;
   onClearCatalog: () => void;
-  onRestoreDefaultCatalog: () => void;
+  openAddSignal?: number;
   onNotify: (msg: string) => void;
 }
 
@@ -50,7 +49,7 @@ export const StockTab: React.FC<StockTabProps> = ({
   onRestockProduct,
   onDeleteProduct,
   onClearCatalog,
-  onRestoreDefaultCatalog,
+  openAddSignal = 0,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
@@ -105,6 +104,12 @@ export const StockTab: React.FC<StockTabProps> = ({
     setLowThreshold('5');
     setShowProductModal(true);
   };
+
+  useEffect(() => {
+    if (openAddSignal > 0) {
+      openNewProduct();
+    }
+  }, [openAddSignal]);
 
   const openEditProduct = (p: Product) => {
     setEditingProduct(p);
@@ -227,21 +232,9 @@ export const StockTab: React.FC<StockTabProps> = ({
               : 'Ajoute les produits de la boutique avec leurs prix en HTG.'}
           </p>
           {filterMode === 'all' && (
-            <div className="row-gap" style={{ justifyContent: 'center' }}>
-              <button type="button" className="btn btn-primary" onClick={openNewProduct}>
-                <Plus size={16} /> Ajouter un produit
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  onRestoreDefaultCatalog();
-                  onNotify('Produits d’exemple rechargés.');
-                }}
-              >
-                <RotateCcw size={15} /> Pack d’exemple
-              </button>
-            </div>
+            <button type="button" className="btn btn-primary" onClick={openNewProduct}>
+              <Plus size={16} /> Ajouter un produit
+            </button>
           )}
         </div>
       ) : (
@@ -338,7 +331,7 @@ export const StockTab: React.FC<StockTabProps> = ({
       {products.length > 0 && (
         <div className="card row-between">
           <span className="muted tiny">
-            Astuce : tu peux modifier les produits d’exemple ou tout vider pour partir de zéro.
+            Tu peux modifier chaque produit ou vider ton catalogue à tout moment.
           </span>
           <button
             type="button"
@@ -346,7 +339,7 @@ export const StockTab: React.FC<StockTabProps> = ({
             onClick={() => {
               if (
                 window.confirm(
-                  'Vider tout le catalogue de produits ? (Tu pourras toujours ajouter les tiens ou recharger les exemples.)',
+                  'Vider tout le catalogue de produits ?',
                 )
               ) {
                 onClearCatalog();
