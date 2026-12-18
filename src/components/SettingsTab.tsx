@@ -11,18 +11,28 @@ import {
   LogOut,
   Plus,
   Share2,
+  ShieldCheck,
   Smartphone,
   Upload,
   User as UserIcon,
   Users,
 } from 'lucide-react';
-import type { ShopInfo, ShopMemberInfo, ShopSettings, SyncStatus } from '../types';
+import type {
+  ShopInfo,
+  ShopMemberInfo,
+  ShopMemberRole,
+  ShopSettings,
+  SyncStatus,
+} from '../types';
+import { normalizeCurrency } from '../utils/format';
 
 interface SettingsTabProps {
   user: AuthUserSummary | null;
   shops: ShopInfo[];
   activeShop: ShopInfo | null;
   members: ShopMemberInfo[];
+  isAdmin?: boolean;
+  currentUserRole?: ShopMemberRole;
   settings: ShopSettings;
   syncStatus: SyncStatus;
   canNativeInstall: boolean;
@@ -37,6 +47,7 @@ interface SettingsTabProps {
     inviteCode: string,
     memberName: string,
   ) => Promise<{ shop: ShopInfo | null; error: string | null }>;
+  onOpenAdmin?: () => void;
   onUpdateSettings: (patch: Partial<ShopSettings>) => void;
   onExportBackup: () => string;
   onImportBackup: (json: string) => { ok: boolean; error?: string };
@@ -49,6 +60,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   shops,
   activeShop,
   members,
+  isAdmin = false,
+  currentUserRole = 'member',
   settings,
   syncStatus,
   canNativeInstall,
@@ -57,6 +70,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onSelectShop,
   onCreateShop,
   onJoinShop,
+  onOpenAdmin,
   onUpdateSettings,
   onExportBackup,
   onImportBackup,
@@ -181,9 +195,36 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
 
         {user?.email && (
-          <div className="muted small">
-            Connecté avec : <strong>{user.email}</strong>
+          <div className="row-between">
+            <div className="muted small">
+              Connecté avec : <strong>{user.email}</strong>
+            </div>
+            <span
+              className={`role-badge ${
+                currentUserRole === 'owner'
+                  ? 'owner'
+                  : currentUserRole === 'admin'
+                    ? 'admin'
+                    : 'member'
+              }`}
+            >
+              {currentUserRole === 'owner'
+                ? 'Propriétaire'
+                : currentUserRole === 'admin'
+                  ? 'Admin'
+                  : 'Vendeuse'}
+            </span>
           </div>
+        )}
+
+        {isAdmin && onOpenAdmin && (
+          <button
+            type="button"
+            className="btn btn-outline btn-sm btn-full"
+            onClick={onOpenAdmin}
+          >
+            <ShieldCheck size={15} /> Ouvrir le Tableau de bord Admin / Patron
+          </button>
         )}
 
         <div className="grid-2">
@@ -213,6 +254,36 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               placeholder="Ex: Nadège"
             />
           </div>
+        </div>
+
+        <div>
+          <span className="field-label">Devise de la boutique (2 devises disponibles)</span>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={`seg-btn ${normalizeCurrency(settings.currency) === 'HTG' ? 'active' : ''}`}
+              onClick={() => {
+                onUpdateSettings({ currency: 'HTG' });
+                onNotify('Devise réglée sur Gourdes (HTG).');
+              }}
+            >
+              Gourdes (HTG)
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${normalizeCurrency(settings.currency) === '$HT' ? 'active' : ''}`}
+              onClick={() => {
+                onUpdateSettings({ currency: '$HT' });
+                onNotify('Devise réglée sur Dollars HT ($HT).');
+              }}
+            >
+              Dollars HT ($HT)
+            </button>
+          </div>
+          <p className="muted tiny" style={{ margin: '6px 0 0' }}>
+            Taux fixe : <strong>1 Dollar HT ($HT) = 5 Gourdes (HTG)</strong>. Tu peux aussi
+            basculer à tout moment en haut de l'écran ou saisir un prix dans l'autre devise.
+          </p>
         </div>
       </div>
 

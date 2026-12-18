@@ -93,10 +93,13 @@ export interface ClosedDayRecord {
   note: string;
 }
 
+export type CurrencyCode = 'HTG' | '$HT';
+
 export interface ShopSettings {
   shopName: string;
   sellerName: string;
-  currency: string;
+  currency: CurrencyCode;
+  adminPin?: string;
 }
 
 export interface BoutikData {
@@ -111,15 +114,19 @@ export interface ShopInfo {
   id: string;
   name: string;
   inviteCode: string;
-  currency: string;
+  currency: CurrencyCode;
+  createdBy?: string | null;
 }
+
+export type ShopMemberRole = 'owner' | 'admin' | 'member';
 
 export interface ShopMemberInfo {
   userId: string;
   displayName: string;
-  role: string;
+  role: ShopMemberRole;
+  joinedAt?: string;
 }
 
 export type SyncStatus = 'local' | 'synced' | 'syncing' | 'offline';
 
-export type TabId = 'sell' | 'control' | 'stock' | 'history' | 'settings';
+export type TabId = 'sell' | 'control' | 'stock' | 'history' | 'admin' | 'settings';

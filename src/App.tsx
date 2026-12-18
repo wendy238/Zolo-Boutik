@@ -7,22 +7,24 @@ import {
   Package,
   RefreshCw,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Undo2,
   WifiOff,
   X,
 } from 'lucide-react';
-import type { TabId } from './types';
+import type { CurrencyCode, TabId } from './types';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
 import { usePwaInstall } from './hooks/usePwaInstall';
-import { formatDateFr, formatHTG } from './utils/format';
+import { formatDateFr, formatMoney, getOtherCurrency, normalizeCurrency } from './utils/format';
 import { computeDayTotals, computeProductSummary } from './utils/summary';
 import { SellTab } from './components/SellTab';
 import { ControlTab } from './components/ControlTab';
 import { StockTab } from './components/StockTab';
 import { HistoryTab } from './components/HistoryTab';
+import { AdminTab } from './components/AdminTab';
 import { SettingsTab } from './components/SettingsTab';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
@@ -80,6 +82,13 @@ export function App() {
     }
   }, [auth.user, auth.activeShop]);
 
+  // Revenir sur Vendre si l'utilisateur change vers une boutique où il n'est pas Admin
+  useEffect(() => {
+    if (activeTab === 'admin' && !auth.isAdmin) {
+      setActiveTab('sell');
+    }
+  }, [activeTab, auth.isAdmin]);
+
   const notify = (message: string, undoSaleId?: string) => {
     setToast({ message, undoSaleId });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -106,6 +115,22 @@ export function App() {
     () => computeDayTotals(data.currentDay, summaryRows),
     [data.currentDay, summaryRows],
   );
+
+  const activeCurrency = normalizeCurrency(data.settings.currency);
+  const otherCurrency = getOtherCurrency(activeCurrency);
+
+  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
+    if (nextCurrency === activeCurrency) return;
+    store.updateSettings({ currency: nextCurrency });
+    if (auth.activeShop) {
+      auth.updateShopCurrency(auth.activeShop.id, nextCurrency);
+    }
+    notify(
+      nextCurrency === '$HT'
+        ? 'Affichage en Dollars HT ($HT) — 1 $HT = 5 HTG'
+        : 'Affichage en Gourdes (HTG) — 5 HTG = 1 $HT',
+    );
+  };
 
   // Chargement initial de la session ou chargement des boutiques après connexion
   if (auth.authLoading || (auth.user && !auth.activeShop && auth.shopsLoading)) {
@@ -189,15 +214,42 @@ export function App() {
               </div>
             </button>
 
-            <button
-              type="button"
-              className="today-total-pill"
-              onClick={() => setActiveTab('control')}
-              title="Aller au contrôle de caisse"
-            >
-              <span className="today-total-label">Aujourd'hui</span>
-              <strong>{formatHTG(dayTotals.totalSales)}</strong>
-            </button>
+            <div className="top-bar-right">
+              <div
+                className="currency-switch"
+                role="group"
+                aria-label="Changer la devise (1 $HT = 5 HTG)"
+                title="Basculer entre Gourdes (HTG) et Dollars HT ($HT) — 1 $HT = 5 HTG"
+              >
+                <button
+                  type="button"
+                  className={`currency-switch-btn ${activeCurrency === 'HTG' ? 'active' : ''}`}
+                  onClick={() => handleChangeCurrency('HTG')}
+                >
+                  HTG
+                </button>
+                <button
+                  type="button"
+                  className={`currency-switch-btn ${activeCurrency === '$HT' ? 'active' : ''}`}
+                  onClick={() => handleChangeCurrency('$HT')}
+                >
+                  $HT
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="today-total-pill"
+                onClick={() => setActiveTab('control')}
+                title="Aller au contrôle de caisse"
+              >
+                <span className="today-total-label">Aujourd'hui</span>
+                <strong>{formatMoney(dayTotals.totalSales, activeCurrency)}</strong>
+                <span className="today-total-sub">
+                  = {formatMoney(dayTotals.totalSales, otherCurrency)}
+                </span>
+              </button>
+            </div>
           </div>
         </header>
 
@@ -243,17 +295,18 @@ export function App() {
             <SellTab
               products={data.products}
               sales={data.currentDay.sales}
+              currency={activeCurrency}
               onAddProductSale={(prod, qty, src, price) => {
                 const entry = store.addProductSale(prod, qty, src, price);
                 notify(
-                  `+${qty} ${prod.name} (${formatHTG(entry.quantity * entry.unitPrice)})`,
+                  `+${qty} ${prod.name} (${formatMoney(entry.quantity * entry.unitPrice, activeCurrency)})`,
                   entry.id,
                 );
               }}
               onAddCustomSale={(params) => {
                 const entry = store.addCustomSale(params);
                 notify(
-                  `+${entry.quantity} ${entry.productName} (${formatHTG(entry.quantity * entry.unitPrice)})`,
+                  `+${entry.quantity} ${entry.productName} (${formatMoney(entry.quantity * entry.unitPrice, activeCurrency)})`,
                   entry.id,
                 );
               }}
@@ -298,6 +351,7 @@ export function App() {
             <StockTab
               products={data.products}
               sales={data.currentDay.sales}
+              currency={activeCurrency}
               onAddProduct={store.addProduct}
               onUpdateProduct={store.updateProduct}
               onRestockProduct={store.restockProduct}
@@ -311,7 +365,31 @@ export function App() {
           {activeTab === 'history' && (
             <HistoryTab
               history={data.history}
+              currency={activeCurrency}
               onDeleteRecord={store.deleteHistoryRecord}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'admin' && auth.isAdmin && (
+            <AdminTab
+              currentUserId={auth.user?.id ?? null}
+              activeShop={auth.activeShop}
+              members={auth.members}
+              currentUserRole={auth.currentUserRole}
+              currentDay={data.currentDay}
+              products={data.products}
+              summaryRows={summaryRows}
+              history={data.history}
+              settings={data.settings}
+              onUpdateSettings={(patch) => {
+                store.updateSettings(patch);
+              }}
+              onUpdateMemberRole={auth.updateMemberRole}
+              onRemoveMember={auth.removeMember}
+              onRegenerateInviteCode={auth.regenerateInviteCode}
+              onRefreshMembers={auth.refreshMembers}
+              onGoToStock={() => setActiveTab('stock')}
               onNotify={notify}
             />
           )}
@@ -322,6 +400,8 @@ export function App() {
               shops={auth.shops}
               activeShop={auth.activeShop}
               members={auth.members}
+              isAdmin={auth.isAdmin}
+              currentUserRole={auth.currentUserRole}
               settings={data.settings}
               syncStatus={syncStatus}
               canNativeInstall={pwa.canNativeInstall}
@@ -330,10 +410,14 @@ export function App() {
               onSelectShop={auth.selectShop}
               onCreateShop={auth.createShop}
               onJoinShop={auth.joinShop}
+              onOpenAdmin={auth.isAdmin ? () => setActiveTab('admin') : undefined}
               onUpdateSettings={(patch) => {
                 store.updateSettings(patch);
                 if (patch.shopName && auth.activeShop) {
                   auth.updateShopName(auth.activeShop.id, patch.shopName);
+                }
+                if (patch.currency && auth.activeShop) {
+                  auth.updateShopCurrency(auth.activeShop.id, patch.currency);
                 }
                 if (patch.sellerName !== undefined) {
                   auth.setDisplayName(patch.sellerName);
@@ -409,8 +493,11 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation inférieure mobile (5 onglets dont Paramètres) */}
-        <nav className="bottom-nav" aria-label="Navigation principale">
+        {/* Navigation inférieure mobile (5 ou 6 onglets avec Admin) */}
+        <nav
+          className={`bottom-nav ${auth.isAdmin ? 'bottom-nav-6' : ''}`}
+          aria-label="Navigation principale"
+        >
           <button
             type="button"
             className={`nav-item ${activeTab === 'sell' ? 'active' : ''}`}
@@ -451,6 +538,17 @@ export function App() {
             <History size={20} />
             <span>Historique</span>
           </button>
+
+          {auth.isAdmin && (
+            <button
+              type="button"
+              className={`nav-item ${activeTab === 'admin' ? 'active' : ''}`}
+              onClick={() => setActiveTab('admin')}
+            >
+              <ShieldCheck size={20} />
+              <span>Admin</span>
+            </button>
+          )}
 
           <button
             type="button"

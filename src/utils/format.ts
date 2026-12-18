@@ -1,4 +1,6 @@
-import type { CategoryId, CategoryMeta } from '../types';
+import type { CategoryId, CategoryMeta, CurrencyCode } from '../types';
+
+export const HT_DOLLAR_RATE = 5; // 1 Dollar HT ($HT) = 5 Gourdes (HTG)
 
 export const CATEGORIES: CategoryMeta[] = [
   {
@@ -46,16 +48,65 @@ export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = CATEGORIES.reduce(
   {} as Record<CategoryId, CategoryMeta>,
 );
 
-export function formatHTG(amount: number, showCurrency = true): string {
+export function normalizeCurrency(value?: string | null): CurrencyCode {
+  if (!value) return 'HTG';
+  const upper = value.trim().toUpperCase();
+  if (upper === '$HT' || upper === 'HT$' || upper === 'HTD' || upper === 'DOLLAR_HT') {
+    return '$HT';
+  }
+  return 'HTG';
+}
+
+export function getOtherCurrency(currency: CurrencyCode): CurrencyCode {
+  return currency === '$HT' ? 'HTG' : '$HT';
+}
+
+export function getCurrencyLabel(currency: CurrencyCode, short = false): string {
+  if (currency === '$HT') return '$HT';
+  return short ? 'G' : 'HTG';
+}
+
+export function convertFromHTG(amountHTG: number, currency: CurrencyCode): number {
+  return currency === '$HT' ? amountHTG / HT_DOLLAR_RATE : amountHTG;
+}
+
+export function convertToHTG(amount: number, currency: CurrencyCode): number {
+  return currency === '$HT' ? amount * HT_DOLLAR_RATE : amount;
+}
+
+export function formatNumberFr(amount: number): string {
   const rounded = Math.round(amount * 100) / 100;
   const isWhole = Math.abs(rounded - Math.round(rounded)) < 0.001;
-  const formatted = new Intl.NumberFormat('fr-FR', {
+  return new Intl.NumberFormat('fr-FR', {
     minimumFractionDigits: isWhole ? 0 : 2,
     maximumFractionDigits: 2,
   })
     .format(rounded)
     .replace(/\u202f/g, ' ');
-  return showCurrency ? `${formatted} HTG` : formatted;
+}
+
+export function formatMoney(
+  amountHTG: number,
+  currency: CurrencyCode = 'HTG',
+  showCurrency = true,
+  shortUnit = false,
+): string {
+  const converted = convertFromHTG(amountHTG, currency);
+  const formatted = formatNumberFr(converted);
+  if (!showCurrency) return formatted;
+  return `${formatted} ${getCurrencyLabel(currency, shortUnit)}`;
+}
+
+export function formatDualMoney(
+  amountHTG: number,
+  primaryCurrency: CurrencyCode = 'HTG',
+): string {
+  const secondary = getOtherCurrency(primaryCurrency);
+  return `${formatMoney(amountHTG, primaryCurrency)} (${formatMoney(amountHTG, secondary)})`;
+}
+
+export function formatHTG(amount: number, showCurrency = true): string {
+  return formatMoney(amount, 'HTG', showCurrency);
 }
 
 export function getTodayKey(): string {

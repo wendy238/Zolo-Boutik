@@ -2,13 +2,20 @@ import type {
   BillCounts,
   BillDenomination,
   ClosedDayRecord,
+  CurrencyCode,
   CurrentDayState,
   Product,
   ProductSummaryRow,
   SaleEntry,
   ShopSettings,
 } from '../types';
-import { formatDateFr, formatHTG, normalizeText } from './format';
+import {
+  formatDateFr,
+  formatDualMoney,
+  formatMoney,
+  normalizeCurrency,
+  normalizeText,
+} from './format';
 
 export const BILL_DENOMINATIONS: BillDenomination[] = [
   1000, 500, 250, 100, 50, 25, 10, 5,
@@ -152,6 +159,7 @@ export function buildWhatsAppReport(params: {
   note: string;
 }): string {
   const { dateKey, settings, summaryRows, openingCash, expenses, countedCash, note } = params;
+  const currency = normalizeCurrency(settings.currency);
   const sorted = sortSummaryRows(summaryRows, 'alpha');
   const totalSales = sorted.reduce((s, r) => s + r.totalAmount, 0);
   const totalItems = sorted.reduce((s, r) => s + r.totalQuantity, 0);
@@ -162,6 +170,7 @@ export function buildWhatsAppReport(params: {
   const lines: string[] = [];
   lines.push(`*BILAN DES VENTES — ${settings.shopName || 'Zolo Boutik'}*`);
   lines.push(`Date : ${formatDateFr(dateKey)}`);
+  lines.push(`Devise : ${currency === '$HT' ? 'Dollars HT ($HT)' : 'Gourdes (HTG)'} (1 $HT = 5 HTG)`);
   if (settings.sellerName) {
     lines.push(`Vendeuse : ${settings.sellerName}`);
   }
@@ -175,35 +184,35 @@ export function buildWhatsAppReport(params: {
       const stockInfo =
         row.remainingStock !== null ? ` [Reste : ${row.remainingStock}]` : '';
       lines.push(
-        `- ${row.productName} : ${row.totalQuantity} x ${formatHTG(row.unitPrice, false)} = *${formatHTG(row.totalAmount)}*${stockInfo}`,
+        `- ${row.productName} : ${row.totalQuantity} x ${formatMoney(row.unitPrice, currency, false)} = *${formatMoney(row.totalAmount, currency)}*${stockInfo}`,
       );
     }
   }
 
   lines.push('');
-  lines.push(`*TOTAL VENTES : ${formatHTG(totalSales)}*`);
+  lines.push(`*TOTAL VENTES : ${formatDualMoney(totalSales, currency)}*`);
   lines.push('');
   lines.push('*CONTRÔLE DE CAISSE*');
-  lines.push(`- Fond de caisse : ${formatHTG(openingCash)}`);
-  lines.push(`- Ventes du jour : +${formatHTG(totalSales)}`);
+  lines.push(`- Fond de caisse : ${formatMoney(openingCash, currency)}`);
+  lines.push(`- Ventes du jour : +${formatMoney(totalSales, currency)}`);
 
   if (expenses.length > 0) {
-    lines.push(`- Sorties / Dépenses : -${formatHTG(totalExpenses)}`);
+    lines.push(`- Sorties / Dépenses : -${formatMoney(totalExpenses, currency)}`);
     for (const exp of expenses) {
-      lines.push(`  • ${exp.label} : -${formatHTG(exp.amount)}`);
+      lines.push(`  • ${exp.label} : -${formatMoney(exp.amount, currency)}`);
     }
   }
 
-  lines.push(`- Attendu en caisse : *${formatHTG(expectedCash)}*`);
+  lines.push(`- Attendu en caisse : *${formatDualMoney(expectedCash, currency)}*`);
 
   if (countedCash !== null && diff !== null) {
-    lines.push(`- Argent compté : *${formatHTG(countedCash)}*`);
+    lines.push(`- Argent compté : *${formatDualMoney(countedCash, currency)}*`);
     if (Math.abs(diff) < 0.01) {
-      lines.push(`Statut : *Caisse exacte (0 HTG d'écart)*`);
+      lines.push(`Statut : *Caisse exacte (0 ${currency} d'écart)*`);
     } else if (diff < 0) {
-      lines.push(`Statut : *Manquant de ${formatHTG(Math.abs(diff))}*`);
+      lines.push(`Statut : *Manquant de ${formatDualMoney(Math.abs(diff), currency)}*`);
     } else {
-      lines.push(`Statut : *Surplus de +${formatHTG(diff)}*`);
+      lines.push(`Statut : *Surplus de +${formatDualMoney(diff, currency)}*`);
     }
   }
 
@@ -215,13 +224,16 @@ export function buildWhatsAppReport(params: {
   return lines.join('\n');
 }
 
-export function buildClosedDayWhatsAppReport(record: ClosedDayRecord): string {
+export function buildClosedDayWhatsAppReport(
+  record: ClosedDayRecord,
+  currency: CurrencyCode = 'HTG',
+): string {
   return buildWhatsAppReport({
     dateKey: record.dateKey,
     settings: {
       shopName: record.shopName,
       sellerName: record.sellerName,
-      currency: 'HTG',
+      currency,
     },
     summaryRows: record.summaryRows,
     openingCash: record.openingCash,

@@ -7,21 +7,29 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { ClosedDayRecord } from '../types';
-import { formatDateFr, formatHTG } from '../utils/format';
+import type { ClosedDayRecord, CurrencyCode } from '../types';
+import {
+  formatDateFr,
+  formatDualMoney,
+  formatMoney,
+  getOtherCurrency,
+} from '../utils/format';
 import { buildClosedDayWhatsAppReport } from '../utils/summary';
 
 interface HistoryTabProps {
   history: ClosedDayRecord[];
+  currency: CurrencyCode;
   onDeleteRecord: (id: string) => void;
   onNotify: (msg: string) => void;
 }
 
 export const HistoryTab: React.FC<HistoryTabProps> = ({
   history,
+  currency,
   onDeleteRecord,
   onNotify,
 }) => {
+  const otherCurrency = getOtherCurrency(currency);
   const [selectedRecord, setSelectedRecord] = useState<ClosedDayRecord | null>(null);
 
   const stats = useMemo(() => {
@@ -32,7 +40,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
   }, [history]);
 
   const handleCopyRecord = async (record: ClosedDayRecord) => {
-    const text = buildClosedDayWhatsAppReport(record);
+    const text = buildClosedDayWhatsAppReport(record, currency);
     try {
       await navigator.clipboard.writeText(text);
       onNotify('Bilan copié pour WhatsApp !');
@@ -52,8 +60,12 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
         </div>
         <div className="stat-card">
           <span className="muted tiny">7 derniers bilans</span>
-          <strong className="stat-value text-primary">{formatHTG(stats.last7)}</strong>
-          <span className="muted tiny">Cumul : {formatHTG(stats.totalRevenue)}</span>
+          <strong className="stat-value text-primary">
+            {formatMoney(stats.last7, currency)}
+          </strong>
+          <span className="muted tiny">
+            = {formatMoney(stats.last7, otherCurrency)} • Cumul : {formatMoney(stats.totalRevenue, currency)}
+          </span>
         </div>
       </div>
 
@@ -98,14 +110,17 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       {Math.abs(rec.cashDifference) < 0.01
                         ? 'Caisse exacte'
                         : rec.cashDifference < 0
-                          ? `Manquant ${formatHTG(Math.abs(rec.cashDifference), false)} G`
-                          : `Surplus +${formatHTG(rec.cashDifference, false)} G`}
+                          ? `Manquant ${formatMoney(Math.abs(rec.cashDifference), currency)}`
+                          : `Surplus +${formatMoney(rec.cashDifference, currency)}`}
                     </span>
                   )}
                 </div>
               </div>
               <div className="history-card-right">
-                <strong>{formatHTG(rec.totalSales)}</strong>
+                <div style={{ textAlign: 'right' }}>
+                  <strong>{formatMoney(rec.totalSales, currency)}</strong>
+                  <div className="tiny muted">{formatMoney(rec.totalSales, otherCurrency)}</div>
+                </div>
                 <ChevronRight size={16} className="muted" />
               </div>
             </button>
@@ -121,8 +136,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               <div>
                 <h3>{formatDateFr(selectedRecord.dateKey)}</h3>
                 <span className="muted tiny">
-                  Total : {formatHTG(selectedRecord.totalSales)} • {selectedRecord.totalItems}{' '}
-                  articles
+                  Total : {formatDualMoney(selectedRecord.totalSales, currency)} •{' '}
+                  {selectedRecord.totalItems} articles
                 </span>
               </div>
               <button
@@ -142,7 +157,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       <div className="summary-name">{row.productName}</div>
                       <div className="summary-meta">
                         <span>
-                          {row.totalQuantity} × {formatHTG(row.unitPrice, false)} G
+                          {row.totalQuantity} × {formatMoney(row.unitPrice, currency)}
                         </span>
                         {row.remainingStock !== null && (
                           <span>• Reste : {row.remainingStock}</span>
@@ -150,8 +165,8 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       </div>
                     </div>
                     <div className="summary-amount">
-                      <strong>{formatHTG(row.totalAmount, false)}</strong>
-                      <span className="tiny muted">HTG</span>
+                      <strong>{formatMoney(row.totalAmount, currency, false)}</strong>
+                      <span className="tiny muted">{currency}</span>
                     </div>
                   </div>
                 ))}
@@ -160,26 +175,26 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               <div className="cash-mini-summary">
                 <div className="row-between small">
                   <span>Fond de caisse</span>
-                  <span>{formatHTG(selectedRecord.openingCash)}</span>
+                  <span>{formatMoney(selectedRecord.openingCash, currency)}</span>
                 </div>
                 <div className="row-between small">
                   <span>Ventes</span>
-                  <span>+{formatHTG(selectedRecord.totalSales)}</span>
+                  <span>+{formatMoney(selectedRecord.totalSales, currency)}</span>
                 </div>
                 {selectedRecord.totalExpenses > 0 && (
                   <div className="row-between small">
                     <span>Sorties / Dépenses</span>
-                    <span>-{formatHTG(selectedRecord.totalExpenses)}</span>
+                    <span>-{formatMoney(selectedRecord.totalExpenses, currency)}</span>
                   </div>
                 )}
                 <div className="row-between small">
                   <strong>Attendu en caisse</strong>
-                  <strong>{formatHTG(selectedRecord.expectedCash)}</strong>
+                  <strong>{formatDualMoney(selectedRecord.expectedCash, currency)}</strong>
                 </div>
                 {selectedRecord.countedCash !== null && (
                   <div className="row-between small">
                     <span>Compté en caisse</span>
-                    <strong>{formatHTG(selectedRecord.countedCash)}</strong>
+                    <strong>{formatDualMoney(selectedRecord.countedCash, currency)}</strong>
                   </div>
                 )}
               </div>

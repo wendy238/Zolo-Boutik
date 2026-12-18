@@ -1,5 +1,5 @@
 import type { Product } from '../types';
-import { normalizeText } from './format';
+import { HT_DOLLAR_RATE, normalizeText } from './format';
 
 export interface ParsedLine {
   raw: string;
@@ -129,9 +129,19 @@ export function parseSingleEntry(rawInput: string, products: Product[]): ParsedL
   let quantity = 1;
   let explicitPrice: number | null = null;
 
-  // 1. Extraire un prix explicite avec suffixe g / htg / gdes (ex: "75g", "100 htg", "@75")
+  // 1. Extraire un prix explicite avec suffixe $ht / g / htg / gdes (ex: "75g", "100 htg", "15 $ht", "@75")
+  const explicitDollarHtRegex = /\b(\d+(?:[.,]\d+)?)\s*(?:\$ht|ht\$|dollars?\s*ht)\b/i;
+  const dollarHtMatch = working.match(explicitDollarHtRegex);
+  if (dollarHtMatch) {
+    const val = parseFloat(dollarHtMatch[1].replace(',', '.'));
+    if (!Number.isNaN(val) && val > 0) {
+      explicitPrice = val * HT_DOLLAR_RATE;
+      working = working.replace(dollarHtMatch[0], ' ').trim();
+    }
+  }
+
   const explicitPriceRegex = /(?:@\s*(\d+(?:[.,]\d+)?)|\b(\d+(?:[.,]\d+)?)\s*(?:htg|gdes?|g)\b)/i;
-  const priceMatch = working.match(explicitPriceRegex);
+  const priceMatch = explicitPrice === null ? working.match(explicitPriceRegex) : null;
   if (priceMatch) {
     const val = parseFloat((priceMatch[1] || priceMatch[2]).replace(',', '.'));
     if (!Number.isNaN(val) && val > 0) {

@@ -66,7 +66,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
           <p className="landing-subtitle">
             Fini les feuilles mélangées et les calculs à la main. Enregistre chaque vente en 1
             clic, obtiens automatiquement ton bilan trié par produit et contrôle ta caisse en
-            Gourdes (HTG) en toute sécurité.
+            Gourdes (HTG) et en Dollars HT ($HT, 1 $HT = 5 HTG) en toute sécurité.
           </p>
 
           <div className="landing-cta-row centered">
@@ -206,10 +206,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <div className="feature-icon">
                 <Banknote size={20} />
               </div>
-              <h3>Contrôle de caisse & billets HTG</h3>
+              <h3>Double devise HTG & $HT + billets</h3>
               <p>
-                Compteur de billets intégré (1000, 500, 250, 100, 50, 25, 10, 5 G), gestion des
-                dépenses et vérification instantanée des écarts.
+                Affiche et encaisse en Gourdes (HTG) ou en Dollars HT ($HT, 1 $HT = 5 HTG), avec
+                compteur de billets intégré (1000, 500, 250, 100, 50, 25, 10, 5 G) et vérification
+                instantanée des écarts.
               </p>
             </div>
 
@@ -241,7 +242,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <h3>Crée ton compte et ta boutique</h3>
               <p>
                 Inscris-toi en quelques secondes, nomme ta boutique et ajoute tes propres produits
-                avec leurs prix en HTG.
+                avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT).
               </p>
             </div>
             <div className="step-card centered">

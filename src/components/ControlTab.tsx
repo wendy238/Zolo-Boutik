@@ -23,7 +23,14 @@ import type {
   ProductSummaryRow,
   ShopSettings,
 } from '../types';
-import { CATEGORY_MAP, formatDateFr, formatHTG } from '../utils/format';
+import {
+  CATEGORY_MAP,
+  formatDateFr,
+  formatDualMoney,
+  formatMoney,
+  getOtherCurrency,
+  normalizeCurrency,
+} from '../utils/format';
 import {
   BILL_DENOMINATIONS,
   buildWhatsAppReport,
@@ -33,6 +40,7 @@ import {
   type SortMode,
 } from '../utils/summary';
 import { CategoryIcon } from './CategoryIcon';
+import { CurrencyAmountInput } from './CurrencyAmountInput';
 
 interface ControlTabProps {
   currentDay: CurrentDayState;
@@ -74,10 +82,13 @@ export const ControlTab: React.FC<ControlTabProps> = ({
   const [showBillCounter, setShowBillCounter] = useState(false);
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const [expenseLabel, setExpenseLabel] = useState('');
-  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseAmountHTG, setExpenseAmountHTG] = useState<number | null>(null);
 
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [carryOverStock, setCarryOverStock] = useState(true);
+
+  const currency = normalizeCurrency(settings.currency);
+  const otherCurrency = getOtherCurrency(currency);
 
   const sortedRows = useMemo(
     () => sortSummaryRows(summaryRows, sortMode),
@@ -102,11 +113,11 @@ export const ControlTab: React.FC<ControlTabProps> = ({
 
   const handleAddExpense = (e: React.FormEvent) => {
     e.preventDefault();
-    const val = parseFloat(expenseAmount);
-    if (!expenseLabel.trim() || Number.isNaN(val) || val <= 0) return;
+    const val = expenseAmountHTG ?? 0;
+    if (!expenseLabel.trim() || val <= 0) return;
     onAddExpense(expenseLabel.trim(), val);
     setExpenseLabel('');
-    setExpenseAmount('');
+    setExpenseAmountHTG(null);
     setShowExpenseForm(false);
   };
 
@@ -165,7 +176,10 @@ export const ControlTab: React.FC<ControlTabProps> = ({
         <div className="hero-top-row">
           <div>
             <span className="hero-label">Total des ventes du jour</span>
-            <div className="hero-amount">{formatHTG(totals.totalSales)}</div>
+            <div className="hero-amount">{formatMoney(totals.totalSales, currency)}</div>
+            <div className="hero-sub-amount">
+              = {formatMoney(totals.totalSales, otherCurrency)} • 1 $HT = 5 HTG
+            </div>
           </div>
           <input
             type="date"
@@ -251,7 +265,8 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                     </div>
                     <div className="summary-meta">
                       <span>
-                        <strong>{row.totalQuantity}</strong> × {formatHTG(row.unitPrice, false)} G
+                        <strong>{row.totalQuantity}</strong> ×{' '}
+                        {formatMoney(row.unitPrice, currency)}
                       </span>
                       {row.salesCount > 1 && (
                         <span className="merged-tag">{row.salesCount} ventes regroupées</span>
@@ -275,8 +290,8 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                   </div>
 
                   <div className="summary-amount">
-                    <strong>{formatHTG(row.totalAmount, false)}</strong>
-                    <span className="tiny muted">HTG</span>
+                    <strong>{formatMoney(row.totalAmount, currency, false)}</strong>
+                    <span className="tiny muted">{currency}</span>
                   </div>
                 </button>
               );
@@ -284,7 +299,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
 
             <div className="summary-footer-row">
               <span>TOTAL ({totals.totalItems} articles)</span>
-              <strong>{formatHTG(totals.totalSales)}</strong>
+              <strong>{formatDualMoney(totals.totalSales, currency)}</strong>
             </div>
           </div>
         )}
@@ -308,27 +323,22 @@ export const ControlTab: React.FC<ControlTabProps> = ({
 
         <div className="cash-line">
           <label htmlFor="opening-cash">Fond de caisse (départ)</label>
-          <div className="cash-input-wrap">
-            <input
-              id="opening-cash"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              className="input input-sm cash-num"
-              value={currentDay.openingCash === 0 ? '' : currentDay.openingCash}
-              placeholder="0"
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                onSetOpeningCash(Number.isNaN(v) ? 0 : v);
-              }}
-            />
-            <span className="muted small">HTG</span>
-          </div>
+          <CurrencyAmountInput
+            id="opening-cash"
+            valueHTG={currentDay.openingCash}
+            onChangeHTG={(val) => onSetOpeningCash(val ?? 0)}
+            defaultCurrency={currency}
+            inputClassName="input input-sm cash-num"
+            placeholder="0"
+            min={0}
+            emptyWhenZero
+            className="cash-currency-control"
+          />
         </div>
 
         <div className="cash-line">
           <span>+ Total ventes du jour</span>
-          <strong className="text-primary">+{formatHTG(totals.totalSales)}</strong>
+          <strong className="text-primary">+{formatMoney(totals.totalSales, currency)}</strong>
         </div>
 
         {showExpenseForm && (
@@ -341,16 +351,14 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               onChange={(e) => setExpenseLabel(e.target.value)}
               required
             />
-            <input
-              type="number"
-              inputMode="decimal"
-              min="1"
-              className="input input-sm"
-              style={{ width: 95 }}
-              placeholder="HTG"
-              value={expenseAmount}
-              onChange={(e) => setExpenseAmount(e.target.value)}
+            <CurrencyAmountInput
+              valueHTG={expenseAmountHTG}
+              onChangeHTG={setExpenseAmountHTG}
+              defaultCurrency={currency}
+              inputClassName="input input-sm expense-num"
+              min={0}
               required
+              showEquivalent={false}
             />
             <button type="submit" className="btn btn-primary btn-sm">
               OK
@@ -362,13 +370,15 @@ export const ControlTab: React.FC<ControlTabProps> = ({
           <div className="expense-list">
             <div className="cash-line">
               <span>- Sorties / Dépenses</span>
-              <strong className="text-danger">-{formatHTG(totals.totalExpenses)}</strong>
+              <strong className="text-danger">
+                -{formatMoney(totals.totalExpenses, currency)}
+              </strong>
             </div>
             {currentDay.expenses.map((exp) => (
               <div key={exp.id} className="expense-item">
                 <span className="muted small">↳ {exp.label}</span>
                 <div className="row-gap-xs">
-                  <span className="small">-{formatHTG(exp.amount)}</span>
+                  <span className="small">-{formatMoney(exp.amount, currency)}</span>
                   <button
                     type="button"
                     className="icon-btn danger"
@@ -384,8 +394,13 @@ export const ControlTab: React.FC<ControlTabProps> = ({
         )}
 
         <div className="cash-expected-box">
-          <span>= Argent attendu en caisse</span>
-          <strong>{formatHTG(totals.expectedCash)}</strong>
+          <span>= Attendu en caisse</span>
+          <div className="cash-expected-values">
+            <strong>{formatMoney(totals.expectedCash, currency)}</strong>
+            <span className="tiny muted">
+              = {formatMoney(totals.expectedCash, otherCurrency)}
+            </span>
+          </div>
         </div>
 
         {/* Argent réellement compté */}
@@ -393,26 +408,16 @@ export const ControlTab: React.FC<ControlTabProps> = ({
           <label htmlFor="counted-cash">
             <strong>Argent compté en caisse</strong>
           </label>
-          <div className="cash-input-wrap">
-            <input
-              id="counted-cash"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              className="input cash-num strong-input"
-              placeholder="Saisir…"
-              value={currentDay.countedCash === null ? '' : currentDay.countedCash}
-              onChange={(e) => {
-                if (e.target.value === '') {
-                  onSetCountedCash(null);
-                  return;
-                }
-                const v = parseFloat(e.target.value);
-                onSetCountedCash(Number.isNaN(v) ? null : v);
-              }}
-            />
-            <span className="muted small">HTG</span>
-          </div>
+          <CurrencyAmountInput
+            id="counted-cash"
+            valueHTG={currentDay.countedCash}
+            onChangeHTG={onSetCountedCash}
+            defaultCurrency={currency}
+            inputClassName="input cash-num strong-input"
+            placeholder="Saisir…"
+            min={0}
+            className="cash-currency-control"
+          />
         </div>
 
         {/* Compteur de billets HTG */}
@@ -435,7 +440,12 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                 const count = currentDay.billCounts[denom] || 0;
                 return (
                   <div key={denom} className="bill-row">
-                    <span className="bill-denom">{denom} G</span>
+                    <div className="bill-denom">
+                      <span>{denom} G</span>
+                      {currency === '$HT' && (
+                        <small>{formatMoney(denom, '$HT')}</small>
+                      )}
+                    </div>
                     <div className="stepper">
                       <button
                         type="button"
@@ -464,7 +474,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                       </button>
                     </div>
                     <span className="bill-sub">
-                      {formatHTG(denom * count, false)}
+                      {formatMoney(denom * count, currency, currency === '$HT')}
                     </span>
                   </div>
                 );
@@ -478,7 +488,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               >
                 Remettre à 0
               </button>
-              <strong>Total billets : {formatHTG(billsTotal)}</strong>
+              <strong>Total billets : {formatDualMoney(billsTotal, currency)}</strong>
             </div>
           </div>
         )}
@@ -498,7 +508,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               <>
                 <CheckCircle2 size={20} />
                 <div>
-                  <strong>Caisse exacte ! (0 HTG d'écart)</strong>
+                  <strong>Caisse exacte ! (0 {currency} d'écart)</strong>
                   <div className="tiny">Tout correspond parfaitement, aucun écart détecté.</div>
                 </div>
               </>
@@ -506,7 +516,9 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               <>
                 <AlertTriangle size={20} />
                 <div>
-                  <strong>Manquant de {formatHTG(Math.abs(totals.cashDifference))}</strong>
+                  <strong>
+                    Manquant de {formatDualMoney(Math.abs(totals.cashDifference), currency)}
+                  </strong>
                   <div className="tiny">
                     Vérifie s'il y a une dépense non notée ou une monnaie rendue en trop.
                   </div>
@@ -516,7 +528,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               <>
                 <Info size={20} />
                 <div>
-                  <strong>Surplus de +{formatHTG(totals.cashDifference)}</strong>
+                  <strong>Surplus de +{formatDualMoney(totals.cashDifference, currency)}</strong>
                   <div className="tiny">
                     Il y a un peu plus en caisse — peut-être une vente oubliée sur la liste ?
                   </div>
@@ -535,7 +547,11 @@ export const ControlTab: React.FC<ControlTabProps> = ({
             id="day-note"
             type="text"
             className="input input-sm"
-            placeholder="Ex: Livraison Cola attendue demain, crédit client Jean 100 HTG…"
+            placeholder={
+              currency === '$HT'
+                ? 'Ex: Livraison Cola attendue demain, crédit client Jean 20 $HT…'
+                : 'Ex: Livraison Cola attendue demain, crédit client Jean 100 HTG…'
+            }
             value={currentDay.note}
             onChange={(e) => onSetNote(e.target.value)}
           />
@@ -600,8 +616,8 @@ export const ControlTab: React.FC<ControlTabProps> = ({
             <div className="stack-sm">
               <p className="muted small">
                 Le bilan du <strong>{formatDateFr(currentDay.dateKey)}</strong> (
-                <strong>{formatHTG(totals.totalSales)}</strong>, {totals.totalItems} articles)
-                sera enregistré dans l'onglet <strong>Historique</strong>.
+                <strong>{formatDualMoney(totals.totalSales, currency)}</strong>, {totals.totalItems}{' '}
+                articles) sera enregistré dans l'onglet <strong>Historique</strong>.
               </p>
 
               <label className="checkbox-row">

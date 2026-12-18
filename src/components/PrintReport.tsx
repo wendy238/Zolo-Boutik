@@ -1,6 +1,12 @@
 import React from 'react';
 import type { CurrentDayState, ProductSummaryRow, ShopSettings } from '../types';
-import { formatDateFr, formatHTG } from '../utils/format';
+import {
+  formatDateFr,
+  formatDualMoney,
+  formatMoney,
+  getOtherCurrency,
+  normalizeCurrency,
+} from '../utils/format';
 import { computeDayTotals, sortSummaryRows } from '../utils/summary';
 
 interface PrintReportProps {
@@ -14,6 +20,8 @@ export const PrintReport: React.FC<PrintReportProps> = ({
   summaryRows,
   settings,
 }) => {
+  const currency = normalizeCurrency(settings.currency);
+  const otherCurrency = getOtherCurrency(currency);
   const sorted = sortSummaryRows(summaryRows, 'alpha');
   const totals = computeDayTotals(currentDay, summaryRows);
 
@@ -26,11 +34,15 @@ export const PrintReport: React.FC<PrintReportProps> = ({
           <p>
             Date : <strong>{formatDateFr(currentDay.dateKey)}</strong>
             {settings.sellerName ? ` • Vendeuse : ${settings.sellerName}` : ''}
+            {` • Devise : ${currency} (1 $HT = 5 HTG)`}
           </p>
         </div>
         <div className="print-total-box">
           <span>TOTAL VENTES</span>
-          <strong>{formatHTG(totals.totalSales)}</strong>
+          <strong>{formatMoney(totals.totalSales, currency)}</strong>
+          <span style={{ fontSize: 11 }}>
+            = {formatMoney(totals.totalSales, otherCurrency)}
+          </span>
         </div>
       </div>
 
@@ -48,10 +60,10 @@ export const PrintReport: React.FC<PrintReportProps> = ({
           {sorted.map((row) => (
             <tr key={row.key}>
               <td>{row.productName}</td>
-              <td className="num">{formatHTG(row.unitPrice, false)} G</td>
+              <td className="num">{formatMoney(row.unitPrice, currency)}</td>
               <td className="num">{row.totalQuantity}</td>
               <td className="num">
-                <strong>{formatHTG(row.totalAmount)}</strong>
+                <strong>{formatMoney(row.totalAmount, currency)}</strong>
               </td>
               <td className="num">
                 {row.remainingStock !== null ? row.remainingStock : '—'}
@@ -68,7 +80,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
               <strong>{totals.totalItems}</strong>
             </td>
             <td className="num">
-              <strong>{formatHTG(totals.totalSales)}</strong>
+              <strong>{formatDualMoney(totals.totalSales, currency)}</strong>
             </td>
             <td />
           </tr>
@@ -78,25 +90,25 @@ export const PrintReport: React.FC<PrintReportProps> = ({
       <div className="print-cash-grid">
         <div>
           <h3>Contrôle de Caisse</h3>
-          <p>Fond de caisse (départ) : {formatHTG(currentDay.openingCash)}</p>
-          <p>+ Ventes du jour : {formatHTG(totals.totalSales)}</p>
+          <p>Fond de caisse (départ) : {formatMoney(currentDay.openingCash, currency)}</p>
+          <p>+ Ventes du jour : {formatMoney(totals.totalSales, currency)}</p>
           {totals.totalExpenses > 0 && (
-            <p>- Sorties / Dépenses : {formatHTG(totals.totalExpenses)}</p>
+            <p>- Sorties / Dépenses : {formatMoney(totals.totalExpenses, currency)}</p>
           )}
           <p>
-            <strong>= Attendu en caisse : {formatHTG(totals.expectedCash)}</strong>
+            <strong>= Attendu en caisse : {formatDualMoney(totals.expectedCash, currency)}</strong>
           </p>
           {currentDay.countedCash !== null && (
             <>
-              <p>Argent compté : {formatHTG(currentDay.countedCash)}</p>
+              <p>Argent compté : {formatDualMoney(currentDay.countedCash, currency)}</p>
               <p>
                 <strong>
                   Écart :{' '}
-                  {totals.cashDifference === 0
-                    ? 'Exact (0 HTG)'
+                  {Math.abs(totals.cashDifference || 0) < 0.01
+                    ? `Exact (0 ${currency})`
                     : totals.cashDifference! < 0
-                      ? `Manquant ${formatHTG(Math.abs(totals.cashDifference!))}`
-                      : `Surplus +${formatHTG(totals.cashDifference!)}`}
+                      ? `Manquant ${formatDualMoney(Math.abs(totals.cashDifference!), currency)}`
+                      : `Surplus +${formatDualMoney(totals.cashDifference!, currency)}`}
                 </strong>
               </p>
             </>

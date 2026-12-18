@@ -1,7 +1,7 @@
 {
   "name": "Zolo Boutik — Ventes & Caisse",
   "short_name": "Zolo Boutik",
-  "description": "Gère tes ventes et ta caisse depuis ton téléphone en Gourdes (HTG), multi-boutiques et hors-ligne.",
+  "description": "Gère tes ventes et ta caisse depuis ton téléphone en Gourdes (HTG) et Dollars HT ($HT), multi-boutiques et hors-ligne.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f6f4ef",

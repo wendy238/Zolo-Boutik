@@ -8,15 +8,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CategoryId, Product, SaleEntry } from '../types';
-import { CATEGORIES, CATEGORY_MAP, formatHTG } from '../utils/format';
+import type { CategoryId, CurrencyCode, Product, SaleEntry } from '../types';
+import { CATEGORIES, CATEGORY_MAP, formatMoney, getOtherCurrency } from '../utils/format';
 import { searchProducts } from '../utils/parser';
 import { computeSoldByProductId } from '../utils/summary';
 import { CategoryIcon } from './CategoryIcon';
+import { CurrencyAmountInput } from './CurrencyAmountInput';
 
 interface StockTabProps {
   products: Product[];
   sales: SaleEntry[];
+  currency: CurrencyCode;
   onAddProduct: (input: {
     name: string;
     aliases: string[];
@@ -44,6 +46,7 @@ interface StockTabProps {
 export const StockTab: React.FC<StockTabProps> = ({
   products,
   sales,
+  currency,
   onAddProduct,
   onUpdateProduct,
   onRestockProduct,
@@ -52,6 +55,7 @@ export const StockTab: React.FC<StockTabProps> = ({
   openAddSignal = 0,
   onNotify,
 }) => {
+  const otherCurrency = getOtherCurrency(currency);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'low'>('all');
 
@@ -61,7 +65,7 @@ export const StockTab: React.FC<StockTabProps> = ({
   const [name, setName] = useState('');
   const [aliases, setAliases] = useState('');
   const [category, setCategory] = useState<CategoryId>('boissons');
-  const [price, setPrice] = useState('');
+  const [priceHTG, setPriceHTG] = useState<number | null>(null);
   const [trackStock, setTrackStock] = useState(true);
   const [openingStock, setOpeningStock] = useState('20');
   const [lowThreshold, setLowThreshold] = useState('5');
@@ -98,7 +102,7 @@ export const StockTab: React.FC<StockTabProps> = ({
     setName('');
     setAliases('');
     setCategory('boissons');
-    setPrice('');
+    setPriceHTG(null);
     setTrackStock(true);
     setOpeningStock('20');
     setLowThreshold('5');
@@ -116,7 +120,7 @@ export const StockTab: React.FC<StockTabProps> = ({
     setName(p.name);
     setAliases(p.aliases.join(', '));
     setCategory(p.category);
-    setPrice(String(p.price));
+    setPriceHTG(p.price);
     setTrackStock(p.openingStock !== null);
     setOpeningStock(p.openingStock !== null ? String(p.openingStock) : '20');
     setLowThreshold(String(p.lowStockThreshold));
@@ -125,8 +129,8 @@ export const StockTab: React.FC<StockTabProps> = ({
 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    const numPrice = parseFloat(price);
-    if (!name.trim() || Number.isNaN(numPrice) || numPrice < 0) return;
+    const numPrice = priceHTG ?? -1;
+    if (!name.trim() || numPrice < 0) return;
 
     const aliasList = aliases
       .split(',')
@@ -229,7 +233,7 @@ export const StockTab: React.FC<StockTabProps> = ({
           <p className="muted">
             {filterMode === 'low'
               ? 'Tous tes articles suivis ont encore du stock disponible.'
-              : 'Ajoute les produits de la boutique avec leurs prix en HTG.'}
+              : 'Ajoute les produits de la boutique avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT).'}
           </p>
           {filterMode === 'all' && (
             <button type="button" className="btn btn-primary" onClick={openNewProduct}>
@@ -263,7 +267,10 @@ export const StockTab: React.FC<StockTabProps> = ({
                     <div>
                       <div className="stock-name">{product.name}</div>
                       <div className="muted tiny">
-                        <strong className="text-primary">{formatHTG(product.price)}</strong>
+                        <strong className="text-primary">
+                          {formatMoney(product.price, currency)}
+                        </strong>
+                        <span> ({formatMoney(product.price, otherCurrency)})</span>
                         {product.aliases.length > 0 && (
                           <span> • Mots-clés: {product.aliases.slice(0, 3).join(', ')}</span>
                         )}
@@ -386,18 +393,14 @@ export const StockTab: React.FC<StockTabProps> = ({
               <div className="grid-2">
                 <div>
                   <label className="field-label" htmlFor="prod-price">
-                    Prix unitaire (HTG)
+                    Prix unitaire
                   </label>
-                  <input
+                  <CurrencyAmountInput
                     id="prod-price"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    className="input"
-                    placeholder="75"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
+                    valueHTG={priceHTG}
+                    onChangeHTG={setPriceHTG}
+                    defaultCurrency={currency}
+                    min={0}
                     required
                   />
                 </div>

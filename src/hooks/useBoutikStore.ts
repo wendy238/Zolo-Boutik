@@ -13,7 +13,7 @@ import type {
   SyncStatus,
 } from '../types';
 import { supabase } from '../lib/supabase';
-import { generateId, getTodayKey } from '../utils/format';
+import { generateId, getTodayKey, normalizeCurrency } from '../utils/format';
 import {
   computeDayTotals,
   computeProductSummary,
@@ -63,7 +63,7 @@ function createInitialData(shop: ShopInfo | null, sellerName: string): BoutikDat
     settings: {
       shopName: shop?.name || 'Zolo Boutik',
       sellerName,
-      currency: shop?.currency || 'HTG',
+      currency: normalizeCurrency(shop?.currency),
     },
     products: [],
     currentDay: createFreshDay(),
@@ -90,6 +90,7 @@ function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
         ...(parsed.settings || {}),
         shopName: shop?.name || parsed.settings?.shopName || base.settings.shopName,
         sellerName: sellerName || parsed.settings?.sellerName || '',
+        currency: normalizeCurrency(shop?.currency || parsed.settings?.currency),
       },
       products: Array.isArray(parsed.products) ? parsed.products : base.products,
       currentDay: {
@@ -134,7 +135,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     setSyncStatus(shopId ? (navigator.onLine ? 'syncing' : 'offline') : 'local');
   }, [shopId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Garder shopName / sellerName synchronisés avec le profil cloud
+  // Garder shopName / sellerName / currency synchronisés avec le profil cloud
   useEffect(() => {
     if (!activeShop && !sellerName) return;
     setData((prev) => ({
@@ -143,9 +144,10 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         ...prev.settings,
         shopName: activeShop ? activeShop.name : prev.settings.shopName,
         sellerName: sellerName || prev.settings.sellerName,
+        currency: activeShop ? normalizeCurrency(activeShop.currency) : prev.settings.currency,
       },
     }));
-  }, [activeShop?.name, sellerName, activeShop]);
+  }, [activeShop?.name, activeShop?.currency, sellerName, activeShop]);
 
   // Sauvegarde locale automatique (fonctionnement 100% hors-ligne garanti)
   useEffect(() => {
@@ -1031,7 +1033,11 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         const base = createInitialData(activeShop, sellerName);
         setData({
           version: 1,
-          settings: { ...base.settings, ...(parsed.settings || {}) },
+          settings: {
+            ...base.settings,
+            ...(parsed.settings || {}),
+            currency: normalizeCurrency(parsed.settings?.currency || base.settings.currency),
+          },
           products: parsed.products,
           currentDay: {
             ...createFreshDay(),

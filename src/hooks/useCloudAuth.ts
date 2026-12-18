@@ -1,11 +1,42 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { ShopInfo, ShopMemberInfo } from '../types';
+import type { CurrencyCode, ShopInfo, ShopMemberInfo, ShopMemberRole } from '../types';
+import { normalizeCurrency } from '../utils/format';
 
 const ACTIVE_SHOP_KEY = 'zolo_boutik_active_shop_id';
 const DISPLAY_NAME_KEY = 'zolo_boutik_display_name';
 const CACHED_USER_KEY = 'zolo_boutik_cached_user_v1';
 const CACHED_SHOPS_KEY = 'zolo_boutik_cached_shops_v1';
+
+function getCachedMembersKey(shopId: string): string {
+  return `zolo_boutik_cached_members_${shopId}`;
+}
+
+function readCachedMembers(shopId: string | null): ShopMemberInfo[] {
+  if (!shopId) return [];
+  try {
+    const raw = localStorage.getItem(getCachedMembersKey(shopId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ShopMemberInfo[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedMembers(shopId: string | null, list: ShopMemberInfo[]) {
+  if (!shopId) return;
+  try {
+    localStorage.setItem(getCachedMembersKey(shopId), JSON.stringify(list));
+  } catch {
+    // ignore quota error
+  }
+}
+
+function normalizeRole(role?: string | null): ShopMemberRole {
+  if (role === 'owner' || role === 'admin') return role;
+  return 'member';
+}
 
 export interface AuthUserSummary {
   id: string;
@@ -59,7 +90,11 @@ export function useCloudAuth() {
     return !readCachedUser();
   });
   const [shopsLoading, setShopsLoading] = useState<boolean>(false);
-  const [members, setMembers] = useState<ShopMemberInfo[]>([]);
+  const [members, setMembers] = useState<ShopMemberInfo[]>(() =>
+    readCachedMembers(
+      localStorage.getItem(ACTIVE_SHOP_KEY) || readCachedShops()[0]?.id || null,
+    ),
+  );
   const [displayName, setDisplayNameState] = useState<string>(
     () => localStorage.getItem(DISPLAY_NAME_KEY) || '',
   );
@@ -90,7 +125,7 @@ export function useCloudAuth() {
       try {
         const { data, error } = await supabase
           .from('shops')
-          .select('id, name, invite_code, currency')
+          .select('id, name, invite_code, currency, created_by')
           .order('created_at', { ascending: true });
 
         if (error || !data) {
@@ -102,7 +137,8 @@ export function useCloudAuth() {
           id: row.id,
           name: row.name,
           inviteCode: row.invite_code,
-          currency: row.currency || 'HTG',
+          currency: normalizeCurrency(row.currency),
+          createdBy: row.created_by ?? null,
         }));
 
         persistShops(list);
@@ -114,21 +150,30 @@ export function useCloudAuth() {
   );
 
   const loadMembers = useCallback(async (shopId: string | null) => {
-    if (!supabase || !shopId || !navigator.onLine) return;
+    if (!shopId) {
+      setMembers([]);
+      return;
+    }
+    const cached = readCachedMembers(shopId);
+    if (cached.length > 0) {
+      setMembers(cached);
+    }
+    if (!supabase || !navigator.onLine) return;
     const { data, error } = await supabase
       .from('shop_members')
-      .select('user_id, display_name, role')
+      .select('user_id, display_name, role, joined_at')
       .eq('shop_id', shopId)
       .order('joined_at', { ascending: true });
 
     if (!error && data) {
-      setMembers(
-        data.map((m) => ({
-          userId: m.user_id,
-          displayName: m.display_name,
-          role: m.role,
-        })),
-      );
+      const next: ShopMemberInfo[] = data.map((m) => ({
+        userId: m.user_id,
+        displayName: m.display_name,
+        role: normalizeRole(m.role),
+        joinedAt: m.joined_at,
+      }));
+      setMembers(next);
+      saveCachedMembers(shopId, next);
     }
   }, []);
 
@@ -319,7 +364,8 @@ export function useCloudAuth() {
         id: row.id,
         name: row.name,
         inviteCode: row.invite_code,
-        currency: row.currency || 'HTG',
+        currency: normalizeCurrency(row.currency),
+        createdBy: row.created_by ?? user.id,
       };
 
       setShops((prev) => {
@@ -363,7 +409,8 @@ export function useCloudAuth() {
         id: row.id,
         name: row.name,
         inviteCode: row.invite_code,
-        currency: row.currency || 'HTG',
+        currency: normalizeCurrency(row.currency),
+        createdBy: row.created_by ?? null,
       };
 
       setShops((prev) => {
@@ -395,6 +442,109 @@ export function useCloudAuth() {
     [],
   );
 
+  const updateShopCurrency = useCallback(
+    async (shopId: string, currency: CurrencyCode) => {
+      const normalized = normalizeCurrency(currency);
+      setShops((prev) => {
+        const next = prev.map((s) =>
+          s.id === shopId ? { ...s, currency: normalized } : s,
+        );
+        saveCachedShops(next);
+        return next;
+      });
+      if (supabase && navigator.onLine) {
+        await supabase.from('shops').update({ currency: normalized }).eq('id', shopId);
+      }
+    },
+    [],
+  );
+
+  const updateMemberRole = useCallback(
+    async (
+      shopId: string,
+      targetUserId: string,
+      role: ShopMemberRole,
+    ): Promise<{ error: string | null }> => {
+      if (!supabase || !navigator.onLine) {
+        return { error: 'Connexion internet requise pour modifier les rôles.' };
+      }
+      const { error } = await supabase
+        .from('shop_members')
+        .update({ role })
+        .eq('shop_id', shopId)
+        .eq('user_id', targetUserId);
+      if (error) {
+        return { error: error.message };
+      }
+      setMembers((prev) => {
+        const next = prev.map((m) => (m.userId === targetUserId ? { ...m, role } : m));
+        saveCachedMembers(shopId, next);
+        return next;
+      });
+      return { error: null };
+    },
+    [],
+  );
+
+  const removeMember = useCallback(
+    async (shopId: string, targetUserId: string): Promise<{ error: string | null }> => {
+      if (!supabase || !navigator.onLine) {
+        return { error: 'Connexion internet requise pour retirer un membre.' };
+      }
+      const { error } = await supabase
+        .from('shop_members')
+        .delete()
+        .eq('shop_id', shopId)
+        .eq('user_id', targetUserId);
+      if (error) {
+        return { error: error.message };
+      }
+      setMembers((prev) => {
+        const next = prev.filter((m) => m.userId !== targetUserId);
+        saveCachedMembers(shopId, next);
+        return next;
+      });
+      return { error: null };
+    },
+    [],
+  );
+
+  const regenerateInviteCode = useCallback(
+    async (shopId: string): Promise<{ code: string | null; error: string | null }> => {
+      if (!supabase || !navigator.onLine) {
+        return { code: null, error: 'Connexion internet requise pour changer le code.' };
+      }
+      const { data, error } = await supabase.rpc('regenerate_shop_invite_code', {
+        p_shop_id: shopId,
+      });
+      if (error || !data) {
+        return {
+          code: null,
+          error:
+            error?.message ||
+            'Impossible de régénérer le code (vérifie que supabase/schema.sql est à jour).',
+        };
+      }
+      const newCode = String(data);
+      setShops((prev) => {
+        const next = prev.map((s) => (s.id === shopId ? { ...s, inviteCode: newCode } : s));
+        saveCachedShops(next);
+        return next;
+      });
+      return { code: newCode, error: null };
+    },
+    [],
+  );
+
+  const currentMember = user ? members.find((m) => m.userId === user.id) ?? null : null;
+  const currentUserRole: ShopMemberRole =
+    currentMember?.role ??
+    (activeShop?.createdBy && user?.id && activeShop.createdBy === user.id ? 'owner' : 'member');
+  const isAdmin =
+    currentUserRole === 'owner' ||
+    currentUserRole === 'admin' ||
+    Boolean(activeShop?.createdBy && user?.id && activeShop.createdBy === user.id);
+
   return {
     isSupabaseConfigured,
     user,
@@ -403,6 +553,8 @@ export function useCloudAuth() {
     shops,
     activeShop,
     members,
+    currentUserRole,
+    isAdmin,
     displayName,
     setDisplayName,
     selectShop,
@@ -412,6 +564,11 @@ export function useCloudAuth() {
     createShop,
     joinShop,
     updateShopName,
+    updateShopCurrency,
+    updateMemberRole,
+    removeMember,
+    regenerateInviteCode,
+    refreshMembers: () => loadMembers(activeShop?.id ?? null),
     refreshShops: () => loadShopsForUser(user),
   };
 }

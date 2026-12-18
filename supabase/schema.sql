@@ -6,6 +6,7 @@
 create extension if not exists pgcrypto;
 
 -- 1. Boutiques (chaque magasin a son propre espace isolé)
+-- currency supporte 'HTG' (Gourdes) et '$HT' (Dollars haïtiens, 1 $HT = 5 HTG)
 create table if not exists public.shops (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -106,6 +107,28 @@ as $$
   );
 $$;
 
+create or replace function public.is_shop_admin(target_shop_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.shop_members
+    where shop_id = target_shop_id
+      and user_id = auth.uid()
+      and role in ('owner', 'admin')
+  )
+  or exists (
+    select 1
+    from public.shops
+    where id = target_shop_id
+      and created_by = auth.uid()
+  );
+$$;
+
 alter table public.shops enable row level security;
 alter table public.shop_members enable row level security;
 alter table public.shop_products enable row level security;
@@ -131,9 +154,20 @@ drop policy if exists "members_update_self" on public.shop_members;
 create policy "members_update_self" on public.shop_members
   for update using (user_id = auth.uid());
 
+drop policy if exists "admins_update_members" on public.shop_members;
+create policy "admins_update_members" on public.shop_members
+  for update using (public.is_shop_admin(shop_id));
+
 drop policy if exists "members_delete_self" on public.shop_members;
 create policy "members_delete_self" on public.shop_members
   for delete using (user_id = auth.uid());
+
+drop policy if exists "admins_delete_members" on public.shop_members;
+create policy "admins_delete_members" on public.shop_members
+  for delete using (
+    public.is_shop_admin(shop_id)
+    and user_id <> auth.uid()
+  );
 
 -- Policies : shop_products
 drop policy if exists "members_all_products" on public.shop_products;
@@ -241,6 +275,44 @@ begin
 end;
 $$;
 
+create or replace function public.regenerate_shop_invite_code(
+  p_shop_id uuid
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_code text;
+  v_attempt int := 0;
+begin
+  if v_user_id is null then
+    raise exception 'Authentification requise';
+  end if;
+
+  if not public.is_shop_admin(p_shop_id) then
+    raise exception 'Action réservée au patron / admin de la boutique';
+  end if;
+
+  loop
+    v_attempt := v_attempt + 1;
+    v_code := 'ZOLO-' || upper(substr(md5(random()::text || clock_timestamp()::text), 1, 4));
+    exit when not exists (select 1 from public.shops where invite_code = v_code);
+    if v_attempt > 20 then
+      raise exception 'Impossible de générer un code unique';
+    end if;
+  end loop;
+
+  update public.shops
+  set invite_code = v_code
+  where id = p_shop_id;
+
+  return v_code;
+end;
+$$;
+
 -- ============================================================
 -- Activer Supabase Realtime sur les tables de la boutique
 -- ============================================================
@@ -269,5 +341,11 @@ begin
     where pubname = 'supabase_realtime' and tablename = 'shop_closed_days'
   ) then
     alter publication supabase_realtime add table public.shop_closed_days;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and tablename = 'shop_members'
+  ) then
+    alter publication supabase_realtime add table public.shop_members;
   end if;
 end $$;

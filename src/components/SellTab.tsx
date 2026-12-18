@@ -9,15 +9,23 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CategoryId, Product, SaleEntry } from '../types';
-import { CATEGORIES, CATEGORY_MAP, formatHTG, formatTimeFr } from '../utils/format';
+import type { CategoryId, CurrencyCode, Product, SaleEntry } from '../types';
+import {
+  CATEGORIES,
+  CATEGORY_MAP,
+  formatMoney,
+  formatTimeFr,
+  getOtherCurrency,
+} from '../utils/format';
 import { searchProducts } from '../utils/parser';
 import { computeSoldByProductId } from '../utils/summary';
 import { CategoryIcon } from './CategoryIcon';
+import { CurrencyAmountInput } from './CurrencyAmountInput';
 
 interface SellTabProps {
   products: Product[];
   sales: SaleEntry[];
+  currency: CurrencyCode;
   onAddProductSale: (
     product: Product,
     quantity: number,
@@ -39,12 +47,14 @@ interface SellTabProps {
 export const SellTab: React.FC<SellTabProps> = ({
   products,
   sales,
+  currency,
   onAddProductSale,
   onAddCustomSale,
   onRemoveSale,
   onUpdateSaleQuantity,
   onAddFirstProduct,
 }) => {
+  const otherCurrency = getOtherCurrency(currency);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [showJournal, setShowJournal] = useState(false);
@@ -52,12 +62,12 @@ export const SellTab: React.FC<SellTabProps> = ({
   // Modal quantité personnalisée
   const [qtyModalProduct, setQtyModalProduct] = useState<Product | null>(null);
   const [qtyModalValue, setQtyModalValue] = useState('2');
-  const [qtyModalPrice, setQtyModalPrice] = useState('');
+  const [qtyModalPriceHTG, setQtyModalPriceHTG] = useState<number | null>(null);
 
   // Modal produit ponctuel
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customName, setCustomName] = useState('');
-  const [customPrice, setCustomPrice] = useState('');
+  const [customPriceHTG, setCustomPriceHTG] = useState<number | null>(null);
   const [customQty, setCustomQty] = useState('1');
   const [customCategory, setCustomCategory] = useState<CategoryId>('autres');
   const [customSaveToCatalog, setCustomSaveToCatalog] = useState(true);
@@ -87,28 +97,27 @@ export const SellTab: React.FC<SellTabProps> = ({
     e.stopPropagation();
     setQtyModalProduct(product);
     setQtyModalValue('2');
-    setQtyModalPrice(String(product.price));
+    setQtyModalPriceHTG(product.price);
   };
 
   const confirmQtyModal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!qtyModalProduct) return;
     const qty = Math.max(1, parseInt(qtyModalValue, 10) || 1);
-    const price = parseFloat(qtyModalPrice);
     onAddProductSale(
       qtyModalProduct,
       qty,
       'tap',
-      !Number.isNaN(price) && price > 0 ? price : undefined,
+      qtyModalPriceHTG !== null && qtyModalPriceHTG > 0 ? qtyModalPriceHTG : undefined,
     );
     setQtyModalProduct(null);
   };
 
   const confirmCustomSale = (e: React.FormEvent) => {
     e.preventDefault();
-    const price = parseFloat(customPrice);
+    const price = customPriceHTG ?? 0;
     const qty = Math.max(1, parseInt(customQty, 10) || 1);
-    if (!customName.trim() || Number.isNaN(price) || price <= 0) return;
+    if (!customName.trim() || price <= 0) return;
 
     onAddCustomSale({
       name: customName.trim(),
@@ -118,7 +127,7 @@ export const SellTab: React.FC<SellTabProps> = ({
       saveToCatalog: customSaveToCatalog,
     });
     setCustomName('');
-    setCustomPrice('');
+    setCustomPriceHTG(null);
     setCustomQty('1');
     setShowCustomModal(false);
   };
@@ -132,8 +141,8 @@ export const SellTab: React.FC<SellTabProps> = ({
           </div>
           <p className="empty-title">Ta boutique est prête !</p>
           <p className="muted small" style={{ maxWidth: 320, margin: 0 }}>
-            Ajoute tes propres produits avec leurs prix en HTG pour commencer à enregistrer tes
-            ventes en 1 clic.
+            Ajoute tes propres produits avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT)
+            pour commencer à enregistrer tes ventes en 1 clic.
           </p>
           <button
             type="button"
@@ -272,7 +281,14 @@ export const SellTab: React.FC<SellTabProps> = ({
                     <div className="product-name">{product.name}</div>
 
                     <div className="product-card-bottom">
-                      <span className="product-price">{formatHTG(product.price)}</span>
+                      <div className="product-price-wrap">
+                        <span className="product-price">
+                          {formatMoney(product.price, currency)}
+                        </span>
+                        <span className="product-price-alt">
+                          {formatMoney(product.price, otherCurrency)}
+                        </span>
+                      </div>
                       {remaining !== null && (
                         <span
                           className={`stock-mini ${
@@ -318,34 +334,34 @@ export const SellTab: React.FC<SellTabProps> = ({
             ) : (
               sales.map((sale) => (
                 <div key={sale.id} className="journal-row">
-                  <div className="journal-info">
-                    <div className="journal-name">{sale.productName}</div>
-                    <div className="muted tiny">
-                      {formatTimeFr(sale.timestamp)} • {formatHTG(sale.unitPrice)} / u
-                      {sale.soldBy ? ` • Par ${sale.soldBy}` : ''}
+                    <div className="journal-info">
+                      <div className="journal-name">{sale.productName}</div>
+                      <div className="muted tiny">
+                        {formatTimeFr(sale.timestamp)} • {formatMoney(sale.unitPrice, currency)} / u
+                        {sale.soldBy ? ` • Par ${sale.soldBy}` : ''}
+                      </div>
                     </div>
-                  </div>
-                  <div className="journal-controls">
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity - 1)}
-                        aria-label="Diminuer"
-                      >
-                        <Minus size={13} />
-                      </button>
-                      <span>{sale.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity + 1)}
-                        aria-label="Augmenter"
-                      >
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                    <strong className="journal-total">
-                      {formatHTG(sale.quantity * sale.unitPrice, false)}
-                    </strong>
+                    <div className="journal-controls">
+                      <div className="stepper">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity - 1)}
+                          aria-label="Diminuer"
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span>{sale.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity + 1)}
+                          aria-label="Augmenter"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                      <strong className="journal-total">
+                        {formatMoney(sale.quantity * sale.unitPrice, currency, false)}
+                      </strong>
                     <button
                       type="button"
                       className="icon-btn danger"
@@ -410,26 +426,26 @@ export const SellTab: React.FC<SellTabProps> = ({
                 </div>
                 <div>
                   <label className="field-label" htmlFor="modal-price">
-                    Prix unitaire (HTG)
+                    Prix unitaire
                   </label>
-                  <input
+                  <CurrencyAmountInput
                     id="modal-price"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    className="input"
-                    value={qtyModalPrice}
-                    onChange={(e) => setQtyModalPrice(e.target.value)}
+                    valueHTG={qtyModalPriceHTG}
+                    onChangeHTG={setQtyModalPriceHTG}
+                    defaultCurrency={currency}
+                    min={0}
                   />
                 </div>
               </div>
 
               <button type="submit" className="btn btn-primary btn-full btn-lg">
                 Ajouter {Math.max(1, parseInt(qtyModalValue, 10) || 1)} ×{' '}
-                {formatHTG(
+                {formatMoney(
                   Math.max(1, parseInt(qtyModalValue, 10) || 1) *
-                    (parseFloat(qtyModalPrice) || qtyModalProduct.price),
+                    (qtyModalPriceHTG !== null && qtyModalPriceHTG > 0
+                      ? qtyModalPriceHTG
+                      : qtyModalProduct.price),
+                  currency,
                 )}
               </button>
             </form>
@@ -471,18 +487,14 @@ export const SellTab: React.FC<SellTabProps> = ({
               <div className="grid-2">
                 <div>
                   <label className="field-label" htmlFor="custom-price">
-                    Prix unitaire (HTG)
+                    Prix unitaire
                   </label>
-                  <input
+                  <CurrencyAmountInput
                     id="custom-price"
-                    type="number"
-                    inputMode="decimal"
-                    min="1"
-                    step="any"
-                    className="input"
-                    placeholder="75"
-                    value={customPrice}
-                    onChange={(e) => setCustomPrice(e.target.value)}
+                    valueHTG={customPriceHTG}
+                    onChangeHTG={setCustomPriceHTG}
+                    defaultCurrency={currency}
+                    min={0}
                     required
                   />
                 </div>
