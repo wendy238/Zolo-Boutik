@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cloud,
   Copy,
+  Crown,
   Download,
   KeyRound,
   LogOut,
@@ -32,6 +33,7 @@ interface SettingsTabProps {
   activeShop: ShopInfo | null;
   members: ShopMemberInfo[];
   isAdmin?: boolean;
+  isSaasAdmin?: boolean;
   currentUserRole?: ShopMemberRole;
   settings: ShopSettings;
   syncStatus: SyncStatus;
@@ -48,6 +50,7 @@ interface SettingsTabProps {
     memberName: string,
   ) => Promise<{ shop: ShopInfo | null; error: string | null }>;
   onOpenAdmin?: () => void;
+  onOpenSaasAdmin?: () => void;
   onUpdateSettings: (patch: Partial<ShopSettings>) => void;
   onExportBackup: () => string;
   onImportBackup: (json: string) => { ok: boolean; error?: string };
@@ -61,6 +64,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   activeShop,
   members,
   isAdmin = false,
+  isSaasAdmin = false,
   currentUserRole = 'member',
   settings,
   syncStatus,
@@ -71,6 +75,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onCreateShop,
   onJoinShop,
   onOpenAdmin,
+  onOpenSaasAdmin,
   onUpdateSettings,
   onExportBackup,
   onImportBackup,
@@ -224,6 +229,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             onClick={onOpenAdmin}
           >
             <ShieldCheck size={15} /> Ouvrir le Tableau de bord Admin / Patron
+          </button>
+        )}
+
+        {isSaasAdmin && onOpenSaasAdmin && (
+          <button
+            type="button"
+            className="btn btn-saas-gold btn-sm btn-full"
+            onClick={onOpenSaasAdmin}
+          >
+            <Crown size={15} /> Ouvrir Console Super-Admin SaaS
           </button>
         )}
 

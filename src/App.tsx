@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   ClipboardCheck,
   Cloud,
+  Crown,
   Download,
   History,
+  LogOut,
   Package,
   RefreshCw,
   Settings,
@@ -26,6 +29,7 @@ import { StockTab } from './components/StockTab';
 import { HistoryTab } from './components/HistoryTab';
 import { AdminTab } from './components/AdminTab';
 import { SettingsTab } from './components/SettingsTab';
+import { SaasAdminView } from './components/SaasAdminView';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
 import { LandingPage } from './components/LandingPage';
@@ -51,6 +55,13 @@ export function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [openAddProductSignal, setOpenAddProductSignal] = useState(0);
   const [showInstallGuideModal, setShowInstallGuideModal] = useState(false);
+  const [showSaasConsole, setShowSaasConsole] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash === '#saas-admin' ||
+      new URLSearchParams(window.location.search).get('saas') === 'admin'
+    );
+  });
   const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(
     () => sessionStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
   );
@@ -88,6 +99,17 @@ export function App() {
       setActiveTab('sell');
     }
   }, [activeTab, auth.isAdmin]);
+
+  // Ouvrir la console SaaS si l'URL passe à #saas-admin
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === '#saas-admin') {
+        setShowSaasConsole(true);
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const notify = (message: string, undoSaleId?: string) => {
     setToast({ message, undoSaleId });
@@ -142,6 +164,31 @@ export function App() {
     );
   }
 
+  // Console Super-Admin SaaS (accessible dès que connecté, même sans boutique)
+  if (auth.user && showSaasConsole) {
+    return (
+      <>
+        <SaasAdminView
+          userEmail={auth.user.email}
+          initialCurrency={activeCurrency}
+          onClose={() => {
+            setShowSaasConsole(false);
+            if (window.location.hash === '#saas-admin') {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+          }}
+          onRefreshUserShops={auth.refreshShops}
+          onNotify={notify}
+        />
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // Utilisateur non connecté OU connecté mais sans boutique configurée -> Landing Page + Auth/Création boutique
   const needsShopSetup = Boolean(auth.user && !auth.activeShop);
   if (!auth.user || needsShopSetup) {
@@ -160,6 +207,8 @@ export function App() {
           onClose={() => setShowAuthModal(false)}
           isSupabaseConfigured={auth.isSupabaseConfigured}
           user={auth.user}
+          isSaasAdmin={auth.isSaasAdmin}
+          onOpenSaasAdmin={() => setShowSaasConsole(true)}
           displayName={auth.displayName}
           onSignIn={auth.signIn}
           onSignUp={auth.signUp}
@@ -177,6 +226,40 @@ export function App() {
           </div>
         )}
       </>
+    );
+  }
+
+  // Blocage si la boutique est suspendue par l'admin du SaaS
+  if (auth.activeShop?.status === 'suspended') {
+    return (
+      <div className="splash-screen" style={{ padding: 20 }}>
+        <div className="card stack-sm" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <div className="admin-lock-icon" style={{ margin: '0 auto', background: '#fee2e2', color: '#dc2626' }}>
+            <Ban size={26} />
+          </div>
+          <h2 className="section-title">Boutique temporairement suspendue</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            L'accès à <strong>{auth.activeShop.name}</strong> ({auth.activeShop.inviteCode}) a été
+            suspendu par l'administration Zolo Boutik.
+          </p>
+          {auth.isSaasAdmin && (
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              onClick={() => setShowSaasConsole(true)}
+            >
+              <Crown size={15} /> Ouvrir Console SaaS Admin
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger-outline btn-full"
+            onClick={() => auth.signOut()}
+          >
+            <LogOut size={15} /> Se déconnecter
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -215,6 +298,18 @@ export function App() {
             </button>
 
             <div className="top-bar-right">
+              {auth.isSaasAdmin && (
+                <button
+                  type="button"
+                  className="saas-trigger-pill"
+                  onClick={() => setShowSaasConsole(true)}
+                  title="Console Super-Admin SaaS"
+                >
+                  <Crown size={13} />
+                  <span>SaaS</span>
+                </button>
+              )}
+
               <div
                 className="currency-switch"
                 role="group"
@@ -401,6 +496,7 @@ export function App() {
               activeShop={auth.activeShop}
               members={auth.members}
               isAdmin={auth.isAdmin}
+              isSaasAdmin={auth.isSaasAdmin}
               currentUserRole={auth.currentUserRole}
               settings={data.settings}
               syncStatus={syncStatus}
@@ -411,6 +507,7 @@ export function App() {
               onCreateShop={auth.createShop}
               onJoinShop={auth.joinShop}
               onOpenAdmin={auth.isAdmin ? () => setActiveTab('admin') : undefined}
+              onOpenSaasAdmin={() => setShowSaasConsole(true)}
               onUpdateSettings={(patch) => {
                 store.updateSettings(patch);
                 if (patch.shopName && auth.activeShop) {

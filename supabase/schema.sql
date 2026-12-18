@@ -12,7 +12,23 @@ create table if not exists public.shops (
   name text not null,
   invite_code text unique not null,
   currency text not null default 'HTG',
+  plan text not null default 'free',
+  status text not null default 'active',
+  admin_note text not null default '',
   created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.shops add column if not exists plan text not null default 'free';
+alter table public.shops add column if not exists status text not null default 'active';
+alter table public.shops add column if not exists admin_note text not null default '';
+
+-- 1b. Super-Admins du SaaS (propriétaire de la plateforme Zolo Boutik)
+-- Ajoute ton adresse email ci-dessous après exécution :
+-- insert into public.saas_admins (email) values ('ton-email@exemple.com') on conflict do nothing;
+create table if not exists public.saas_admins (
+  email text primary key,
+  note text not null default '',
   created_at timestamptz not null default now()
 );
 
@@ -130,11 +146,19 @@ as $$
 $$;
 
 alter table public.shops enable row level security;
+alter table public.saas_admins enable row level security;
 alter table public.shop_members enable row level security;
 alter table public.shop_products enable row level security;
 alter table public.shop_sales enable row level security;
 alter table public.shop_cash_days enable row level security;
 alter table public.shop_closed_days enable row level security;
+
+-- Policies : saas_admins (chacun ne peut vérifier que sa propre ligne)
+drop policy if exists "saas_admins_select_self" on public.saas_admins;
+create policy "saas_admins_select_self" on public.saas_admins
+  for select using (
+    lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
 
 -- Policies : shops
 drop policy if exists "members_select_shops" on public.shops;
@@ -349,3 +373,204 @@ begin
     alter publication supabase_realtime add table public.shop_members;
   end if;
 end $$;
+
+-- ============================================================
+-- SUPER-ADMIN SAAS (Propriétaire de Zolo Boutik)
+-- ============================================================
+
+create or replace function public.is_saas_admin()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.saas_admins
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+create or replace function public.saas_get_dashboard(p_today_key text default to_char(now(), 'YYYY-MM-DD'))
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_stats jsonb;
+  v_shops jsonb;
+  v_users jsonb;
+begin
+  if not public.is_saas_admin() then
+    raise exception 'Accès réservé au Super-Admin SaaS';
+  end if;
+
+  select jsonb_build_object(
+    'total_users', (select count(*) from auth.users),
+    'total_shops', (select count(*) from public.shops),
+    'active_shops', (select count(*) from public.shops where status = 'active'),
+    'suspended_shops', (select count(*) from public.shops where status = 'suspended'),
+    'paid_shops', (select count(*) from public.shops where plan <> 'free'),
+    'total_products', (select count(*) from public.shop_products),
+    'sales_today_htg', coalesce((select sum(unit_price * quantity) from public.shop_sales where date_key = p_today_key), 0),
+    'sales_today_count', (select count(*) from public.shop_sales where date_key = p_today_key),
+    'total_closed_days', (select count(*) from public.shop_closed_days),
+    'total_closed_revenue_htg', coalesce((select sum(coalesce((record ->> 'totalSales')::numeric, 0)) from public.shop_closed_days), 0)
+  ) into v_stats;
+
+  select coalesce(jsonb_agg(row_data order by last_activity_at desc nulls last), '[]'::jsonb)
+  into v_shops
+  from (
+    select
+      s.id,
+      s.name,
+      s.invite_code,
+      s.currency,
+      s.plan,
+      s.status,
+      s.admin_note,
+      s.created_at,
+      s.created_by,
+      u.email as owner_email,
+      coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), split_part(coalesce(u.email, ''), '@', 1)) as owner_name,
+      (select count(*) from public.shop_members sm where sm.shop_id = s.id) as members_count,
+      (select count(*) from public.shop_products sp where sp.shop_id = s.id) as products_count,
+      coalesce((select sum(ss.unit_price * ss.quantity) from public.shop_sales ss where ss.shop_id = s.id and ss.date_key = p_today_key), 0) as today_sales_htg,
+      (select count(*) from public.shop_sales ss where ss.shop_id = s.id and ss.date_key = p_today_key) as today_sales_count,
+      (select count(*) from public.shop_closed_days sc where sc.shop_id = s.id) as closed_days_count,
+      coalesce((select sum(coalesce((sc.record ->> 'totalSales')::numeric, 0)) from public.shop_closed_days sc where sc.shop_id = s.id), 0) as closed_revenue_htg,
+      greatest(
+        s.created_at,
+        coalesce((select max(ss.created_at) from public.shop_sales ss where ss.shop_id = s.id), s.created_at),
+        coalesce((select max(cd.updated_at) from public.shop_cash_days cd where cd.shop_id = s.id), s.created_at),
+        coalesce((select max(sc.closed_at) from public.shop_closed_days sc where sc.shop_id = s.id), s.created_at)
+      ) as last_activity_at
+    from public.shops s
+    left join auth.users u on u.id = s.created_by
+  ) row_data;
+
+  select coalesce(jsonb_agg(user_row order by created_at desc), '[]'::jsonb)
+  into v_users
+  from (
+    select
+      u.id,
+      u.email,
+      coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), split_part(coalesce(u.email, ''), '@', 1)) as display_name,
+      u.created_at,
+      u.last_sign_in_at,
+      u.email_confirmed_at,
+      (select count(*) from public.shop_members sm where sm.user_id = u.id) as shops_count,
+      coalesce((
+        select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'role', sm.role))
+        from public.shop_members sm
+        join public.shops s on s.id = sm.shop_id
+        where sm.user_id = u.id
+      ), '[]'::jsonb) as shops
+    from auth.users u
+  ) user_row;
+
+  return jsonb_build_object(
+    'stats', v_stats,
+    'shops', v_shops,
+    'users', v_users
+  );
+end;
+$$;
+
+create or replace function public.saas_get_shop_details(p_shop_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_members jsonb;
+  v_closed jsonb;
+begin
+  if not public.is_saas_admin() then
+    raise exception 'Accès réservé au Super-Admin SaaS';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'user_id', sm.user_id,
+    'email', u.email,
+    'display_name', sm.display_name,
+    'role', sm.role,
+    'joined_at', sm.joined_at
+  ) order by sm.joined_at asc), '[]'::jsonb)
+  into v_members
+  from public.shop_members sm
+  left join auth.users u on u.id = sm.user_id
+  where sm.shop_id = p_shop_id;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', sc.id,
+    'date_key', sc.date_key,
+    'closed_at', sc.closed_at,
+    'closed_by', sc.closed_by,
+    'total_sales', coalesce((sc.record ->> 'totalSales')::numeric, 0),
+    'total_items', coalesce((sc.record ->> 'totalItems')::int, 0)
+  ) order by sc.closed_at desc), '[]'::jsonb)
+  into v_closed
+  from (
+    select id, date_key, closed_at, closed_by, record
+    from public.shop_closed_days
+    where shop_id = p_shop_id
+    order by closed_at desc
+    limit 10
+  ) sc;
+
+  return jsonb_build_object(
+    'members', v_members,
+    'recent_closed_days', v_closed
+  );
+end;
+$$;
+
+create or replace function public.saas_update_shop(
+  p_shop_id uuid,
+  p_plan text default null,
+  p_status text default null,
+  p_admin_note text default null
+)
+returns public.shops
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_shop public.shops;
+begin
+  if not public.is_saas_admin() then
+    raise exception 'Accès réservé au Super-Admin SaaS';
+  end if;
+
+  update public.shops
+  set
+    plan = coalesce(nullif(trim(p_plan), ''), plan),
+    status = coalesce(nullif(trim(p_status), ''), status),
+    admin_note = coalesce(p_admin_note, admin_note)
+  where id = p_shop_id
+  returning * into v_shop;
+
+  return v_shop;
+end;
+$$;
+
+create or replace function public.saas_delete_shop(p_shop_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_saas_admin() then
+    raise exception 'Accès réservé au Super-Admin SaaS';
+  end if;
+
+  delete from public.shops where id = p_shop_id;
+  return found;
+end;
+$$;

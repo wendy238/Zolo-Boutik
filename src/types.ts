@@ -110,12 +110,86 @@ export interface BoutikData {
   history: ClosedDayRecord[];
 }
 
+export type ShopPlan = 'free' | 'pro' | 'business';
+export type ShopStatus = 'active' | 'suspended';
+
 export interface ShopInfo {
   id: string;
   name: string;
   inviteCode: string;
   currency: CurrencyCode;
   createdBy?: string | null;
+  plan?: ShopPlan;
+  status?: ShopStatus;
+}
+
+export interface SaasGlobalStats {
+  total_users: number;
+  total_shops: number;
+  active_shops: number;
+  suspended_shops: number;
+  paid_shops: number;
+  total_products: number;
+  sales_today_htg: number;
+  sales_today_count: number;
+  total_closed_days: number;
+  total_closed_revenue_htg: number;
+}
+
+export interface SaasShopRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  currency: string;
+  plan: ShopPlan;
+  status: ShopStatus;
+  admin_note: string;
+  created_at: string;
+  created_by: string | null;
+  owner_email: string | null;
+  owner_name: string | null;
+  members_count: number;
+  products_count: number;
+  today_sales_htg: number;
+  today_sales_count: number;
+  closed_days_count: number;
+  closed_revenue_htg: number;
+  last_activity_at: string;
+}
+
+export interface SaasUserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  created_at: string;
+  last_sign_in_at: string | null;
+  email_confirmed_at: string | null;
+  shops_count: number;
+  shops: { id: string; name: string; role: string }[];
+}
+
+export interface SaasDashboardData {
+  stats: SaasGlobalStats;
+  shops: SaasShopRow[];
+  users: SaasUserRow[];
+}
+
+export interface SaasShopDetails {
+  members: {
+    user_id: string;
+    email: string | null;
+    display_name: string;
+    role: string;
+    joined_at: string;
+  }[];
+  recent_closed_days: {
+    id: string;
+    date_key: string;
+    closed_at: string;
+    closed_by: string;
+    total_sales: number;
+    total_items: number;
+  }[];
 }
 
 export type ShopMemberRole = 'owner' | 'admin' | 'member';

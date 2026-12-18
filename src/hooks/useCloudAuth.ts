@@ -1,12 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { CurrencyCode, ShopInfo, ShopMemberInfo, ShopMemberRole } from '../types';
+import type {
+  CurrencyCode,
+  ShopInfo,
+  ShopMemberInfo,
+  ShopMemberRole,
+  ShopPlan,
+  ShopStatus,
+} from '../types';
 import { normalizeCurrency } from '../utils/format';
 
 const ACTIVE_SHOP_KEY = 'zolo_boutik_active_shop_id';
 const DISPLAY_NAME_KEY = 'zolo_boutik_display_name';
 const CACHED_USER_KEY = 'zolo_boutik_cached_user_v1';
 const CACHED_SHOPS_KEY = 'zolo_boutik_cached_shops_v1';
+const CACHED_SAAS_ADMIN_KEY = 'zolo_boutik_is_saas_admin_v1';
+
+const ENV_SAAS_ADMINS = String(import.meta.env.VITE_SAAS_ADMIN_EMAILS || '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 
 function getCachedMembersKey(shopId: string): string {
   return `zolo_boutik_cached_members_${shopId}`;
@@ -98,6 +111,35 @@ export function useCloudAuth() {
   const [displayName, setDisplayNameState] = useState<string>(
     () => localStorage.getItem(DISPLAY_NAME_KEY) || '',
   );
+  const [isSaasAdmin, setIsSaasAdmin] = useState<boolean>(
+    () => localStorage.getItem(CACHED_SAAS_ADMIN_KEY) === '1',
+  );
+
+  const checkSaasAdmin = useCallback(async (currentUser: AuthUserSummary | null) => {
+    if (!currentUser) {
+      setIsSaasAdmin(false);
+      localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
+      return;
+    }
+    const envMatch = ENV_SAAS_ADMINS.includes(currentUser.email.trim().toLowerCase());
+    if (!supabase || !navigator.onLine) {
+      if (envMatch) setIsSaasAdmin(true);
+      return;
+    }
+    try {
+      const { data, error } = await supabase.rpc('is_saas_admin');
+      if (!error && typeof data === 'boolean') {
+        const flag = data || envMatch;
+        setIsSaasAdmin(flag);
+        if (flag) localStorage.setItem(CACHED_SAAS_ADMIN_KEY, '1');
+        else localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
+      } else if (envMatch) {
+        setIsSaasAdmin(true);
+      }
+    } catch {
+      if (envMatch) setIsSaasAdmin(true);
+    }
+  }, []);
 
   const setDisplayName = useCallback((name: string) => {
     setDisplayNameState(name);
@@ -123,22 +165,36 @@ export function useCloudAuth() {
 
       setShopsLoading(true);
       try {
-        const { data, error } = await supabase
+        let rows: Record<string, unknown>[] | null = null;
+
+        const fullRes = await supabase
           .from('shops')
-          .select('id, name, invite_code, currency, created_by')
+          .select('id, name, invite_code, currency, created_by, plan, status')
           .order('created_at', { ascending: true });
 
-        if (error || !data) {
-          console.error('Erreur chargement boutiques:', error);
-          return;
+        if (!fullRes.error && fullRes.data) {
+          rows = fullRes.data as Record<string, unknown>[];
+        } else {
+          // Fallback si les colonnes plan/status n'ont pas encore été ajoutées dans Supabase
+          const basicRes = await supabase
+            .from('shops')
+            .select('id, name, invite_code, currency, created_by')
+            .order('created_at', { ascending: true });
+          if (basicRes.error || !basicRes.data) {
+            console.error('Erreur chargement boutiques:', basicRes.error || fullRes.error);
+            return;
+          }
+          rows = basicRes.data as Record<string, unknown>[];
         }
 
-        const list: ShopInfo[] = data.map((row) => ({
-          id: row.id,
-          name: row.name,
-          inviteCode: row.invite_code,
-          currency: normalizeCurrency(row.currency),
-          createdBy: row.created_by ?? null,
+        const list: ShopInfo[] = rows.map((row) => ({
+          id: String(row.id),
+          name: String(row.name),
+          inviteCode: String(row.invite_code),
+          currency: normalizeCurrency(row.currency as string | undefined),
+          createdBy: (row.created_by as string | null) ?? null,
+          plan: ((row.plan as ShopPlan) || 'free'),
+          status: ((row.status as ShopStatus) || 'active'),
         }));
 
         persistShops(list);
@@ -203,10 +259,11 @@ export function useCloudAuth() {
             setDisplayName(metaName);
           }
 
-          await loadShopsForUser(summary);
+          await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
         } else if (navigator.onLine && !readCachedUser()) {
           // Aucune session active ni en cache
           setUser(null);
+          setIsSaasAdmin(false);
         }
       })
       .catch(() => {
@@ -224,7 +281,9 @@ export function useCloudAuth() {
         setShops([]);
         setActiveShopId(null);
         setMembers([]);
+        setIsSaasAdmin(false);
         saveCachedUser(null);
+        localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
         localStorage.removeItem(CACHED_SHOPS_KEY);
         localStorage.removeItem(ACTIVE_SHOP_KEY);
         return;
@@ -240,7 +299,7 @@ export function useCloudAuth() {
         }
         setUser(summary);
         saveCachedUser(summary);
-        await loadShopsForUser(summary);
+        await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
       }
     });
 
@@ -248,7 +307,7 @@ export function useCloudAuth() {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [loadShopsForUser, setDisplayName]);
+  }, [loadShopsForUser, setDisplayName, checkSaasAdmin]);
 
   useEffect(() => {
     loadMembers(activeShopId);
@@ -285,7 +344,7 @@ export function useCloudAuth() {
           setUser(summary);
           saveCachedUser(summary);
           // Charger les boutiques AVANT de rendre la main pour atterrir direct sur le tableau de bord !
-          await loadShopsForUser(summary);
+          await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
         }
         return { error: null };
       } catch {
@@ -293,7 +352,7 @@ export function useCloudAuth() {
         return { error: 'Impossible de se connecter. Vérifie ta connexion internet.' };
       }
     },
-    [loadShopsForUser, setDisplayName],
+    [loadShopsForUser, setDisplayName, checkSaasAdmin],
   );
 
   const signUp = useCallback(
@@ -330,7 +389,9 @@ export function useCloudAuth() {
     setShops([]);
     setActiveShopId(null);
     setMembers([]);
+    setIsSaasAdmin(false);
     saveCachedUser(null);
+    localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
     localStorage.removeItem(CACHED_SHOPS_KEY);
     localStorage.removeItem(ACTIVE_SHOP_KEY);
 
@@ -555,6 +616,7 @@ export function useCloudAuth() {
     members,
     currentUserRole,
     isAdmin,
+    isSaasAdmin,
     displayName,
     setDisplayName,
     selectShop,

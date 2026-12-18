@@ -4,6 +4,7 @@ import {
   Building2,
   Cloud,
   CloudOff,
+  Crown,
   KeyRound,
   LogIn,
   LogOut,
@@ -20,6 +21,8 @@ interface ShopAuthModalProps {
   onClose: () => void;
   isSupabaseConfigured: boolean;
   user: AuthUserSummary | null;
+  isSaasAdmin?: boolean;
+  onOpenSaasAdmin?: () => void;
   displayName: string;
   onSignIn: (email: string, password: string) => Promise<{ error: string | null }>;
   onSignUp: (
@@ -46,6 +49,8 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   onClose,
   isSupabaseConfigured,
   user,
+  isSaasAdmin = false,
+  onOpenSaasAdmin,
   displayName,
   onSignIn,
   onSignUp,
@@ -396,6 +401,16 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
               )}
 
               <div className="divider" />
+
+              {isSaasAdmin && onOpenSaasAdmin && (
+                <button
+                  type="button"
+                  className="btn btn-saas-gold btn-full"
+                  onClick={onOpenSaasAdmin}
+                >
+                  <Crown size={15} /> Ouvrir Console Super-Admin SaaS
+                </button>
+              )}
 
               <button
                 type="button"
