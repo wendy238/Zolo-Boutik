@@ -24,13 +24,15 @@ alter table public.shops add column if not exists status text not null default '
 alter table public.shops add column if not exists admin_note text not null default '';
 
 -- 1b. Super-Admins du SaaS (propriétaire de la plateforme Zolo Boutik)
--- Ajoute ton adresse email ci-dessous après exécution :
--- insert into public.saas_admins (email) values ('ton-email@exemple.com') on conflict do nothing;
 create table if not exists public.saas_admins (
   email text primary key,
   note text not null default '',
   created_at timestamptz not null default now()
 );
+
+insert into public.saas_admins (email, note)
+values ('wendyfontain4@gmail.com', 'Fondateur SaaS Zolo Boutik')
+on conflict (email) do nothing;
 
 -- 2. Membres d'une boutique (vendeuses + patron, sans mode strict)
 create table if not exists public.shop_members (

@@ -16,10 +16,17 @@ const CACHED_USER_KEY = 'zolo_boutik_cached_user_v1';
 const CACHED_SHOPS_KEY = 'zolo_boutik_cached_shops_v1';
 const CACHED_SAAS_ADMIN_KEY = 'zolo_boutik_is_saas_admin_v1';
 
-const ENV_SAAS_ADMINS = String(import.meta.env.VITE_SAAS_ADMIN_EMAILS || '')
-  .split(',')
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
+const DEFAULT_SAAS_ADMINS = ['wendyfontain4@gmail.com'];
+
+const ENV_SAAS_ADMINS = Array.from(
+  new Set([
+    ...DEFAULT_SAAS_ADMINS,
+    ...String(import.meta.env.VITE_SAAS_ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  ]),
+);
 
 function getCachedMembersKey(shopId: string): string {
   return `zolo_boutik_cached_members_${shopId}`;
