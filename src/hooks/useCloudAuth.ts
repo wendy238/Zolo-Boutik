@@ -2,13 +2,24 @@ import { useCallback, useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   CurrencyCode,
+  PaymentTransaction,
   ShopInfo,
   ShopMemberInfo,
   ShopMemberRole,
+  ShopNotification,
   ShopPlan,
   ShopStatus,
+  SubscriptionAuditLog,
+  SubscriptionPlan,
+  SubscriptionStatus,
 } from '../types';
 import { normalizeCurrency } from '../utils/format';
+
+export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  { id: 'monthly', name: 'Abonnement mensuel', price_htg: 800, duration_days: 30, is_active: true, sort_order: 1 },
+  { id: 'quarterly', name: 'Abonnement trimestriel', price_htg: 2100, duration_days: 90, is_active: true, sort_order: 2 },
+  { id: 'annual', name: 'Abonnement annuel', price_htg: 7500, duration_days: 365, is_active: true, sort_order: 3 },
+];
 
 const ACTIVE_SHOP_KEY = 'zolo_boutik_active_shop_id';
 const DISPLAY_NAME_KEY = 'zolo_boutik_display_name';
@@ -125,6 +136,10 @@ export function useCloudAuth() {
     if (typeof window === 'undefined') return false;
     return window.location.hash.includes('type=recovery');
   });
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_SUBSCRIPTION_PLANS);
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
+  const [auditLogs, setAuditLogs] = useState<SubscriptionAuditLog[]>([]);
+  const [notifications, setNotifications] = useState<ShopNotification[]>([]);
 
   const checkSaasAdmin = useCallback(async (currentUser: AuthUserSummary | null) => {
     if (!currentUser) {
@@ -180,13 +195,15 @@ export function useCloudAuth() {
 
         const fullRes = await supabase
           .from('shops')
-          .select('id, name, invite_code, currency, created_by, plan, status')
+          .select(
+            'id, name, invite_code, currency, created_by, plan, status, subscription_status, current_plan_id, trial_started_at, trial_ends_at, subscription_starts_at, subscription_expires_at',
+          )
           .order('created_at', { ascending: true });
 
         if (!fullRes.error && fullRes.data) {
           rows = fullRes.data as Record<string, unknown>[];
         } else {
-          // Fallback si les colonnes plan/status n'ont pas encore été ajoutées dans Supabase
+          // Fallback si les nouvelles colonnes n'ont pas encore été ajoutées dans Supabase
           const basicRes = await supabase
             .from('shops')
             .select('id, name, invite_code, currency, created_by')
@@ -206,6 +223,12 @@ export function useCloudAuth() {
           createdBy: (row.created_by as string | null) ?? null,
           plan: ((row.plan as ShopPlan) || 'free'),
           status: ((row.status as ShopStatus) || 'active'),
+          subscriptionStatus: (row.subscription_status as SubscriptionStatus | undefined) || 'trial',
+          currentPlanId: (row.current_plan_id as string | null) ?? null,
+          trialStartedAt: (row.trial_started_at as string | null) ?? null,
+          trialEndsAt: (row.trial_ends_at as string | null) ?? null,
+          subscriptionStartsAt: (row.subscription_starts_at as string | null) ?? null,
+          subscriptionExpiresAt: (row.subscription_expires_at as string | null) ?? null,
         }));
 
         persistShops(list);
@@ -327,6 +350,116 @@ export function useCloudAuth() {
   useEffect(() => {
     loadMembers(activeShopId);
   }, [activeShopId, loadMembers]);
+
+  const loadSubscriptionContext = useCallback(
+    async (shopId: string | null) => {
+      if (!supabase || !navigator.onLine) return;
+      try {
+        const plansRes = await supabase
+          .from('subscription_plans')
+          .select('*')
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true });
+        if (!plansRes.error && plansRes.data && plansRes.data.length > 0) {
+          setPlans(
+            plansRes.data.map((p) => ({
+              id: p.id,
+              name: p.name,
+              price_htg: Number(p.price_htg),
+              duration_days: Number(p.duration_days),
+              is_active: Boolean(p.is_active),
+              sort_order: Number(p.sort_order),
+            })),
+          );
+        }
+
+        if (!shopId) {
+          setTransactions([]);
+          setAuditLogs([]);
+          setNotifications([]);
+          return;
+        }
+
+        // Synchroniser automatiquement expiration + rappels J-3 côté serveur
+        const syncRes = await supabase.rpc('sync_shop_subscription_state', {
+          p_shop_id: shopId,
+        });
+        if (!syncRes.error && syncRes.data) {
+          const updated = syncRes.data as Record<string, unknown>;
+          setShops((prev) => {
+            const next = prev.map((s) =>
+              s.id === shopId
+                ? {
+                    ...s,
+                    subscriptionStatus:
+                      (updated.subscription_status as SubscriptionStatus) || s.subscriptionStatus,
+                    currentPlanId: (updated.current_plan_id as string | null) ?? s.currentPlanId,
+                    trialStartedAt: (updated.trial_started_at as string | null) ?? s.trialStartedAt,
+                    trialEndsAt: (updated.trial_ends_at as string | null) ?? s.trialEndsAt,
+                    subscriptionStartsAt:
+                      (updated.subscription_starts_at as string | null) ?? s.subscriptionStartsAt,
+                    subscriptionExpiresAt:
+                      (updated.subscription_expires_at as string | null) ?? s.subscriptionExpiresAt,
+                  }
+                : s,
+            );
+            saveCachedShops(next);
+            return next;
+          });
+        }
+
+        const [txRes, auditRes, notifRes] = await Promise.all([
+          supabase
+            .from('payment_transactions')
+            .select('*')
+            .eq('shop_id', shopId)
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabase
+            .from('subscription_audit_logs')
+            .select('*')
+            .eq('shop_id', shopId)
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabase
+            .from('shop_notifications')
+            .select('*')
+            .eq('shop_id', shopId)
+            .order('created_at', { ascending: false })
+            .limit(30),
+        ]);
+
+        if (!txRes.error && txRes.data) {
+          setTransactions(txRes.data as PaymentTransaction[]);
+        }
+        if (!auditRes.error && auditRes.data) {
+          setAuditLogs(auditRes.data as SubscriptionAuditLog[]);
+        }
+        if (!notifRes.error && notifRes.data) {
+          setNotifications(notifRes.data as ShopNotification[]);
+        }
+      } catch {
+        // Ignorer si les tables abonnement ne sont pas encore créées dans Supabase
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    loadSubscriptionContext(activeShopId);
+  }, [activeShopId, loadSubscriptionContext]);
+
+  const markNotificationRead = useCallback(async (notifId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, is_read: true } : n)),
+    );
+    if (supabase && navigator.onLine) {
+      await supabase
+        .from('shop_notifications')
+        .update({ is_read: true })
+        .eq('id', notifId);
+    }
+  }, []);
 
   const activeShop = shops.find((s) => s.id === activeShopId) ?? shops[0] ?? null;
 
@@ -642,6 +775,83 @@ export function useCloudAuth() {
     currentUserRole === 'admin' ||
     Boolean(activeShop?.createdBy && user?.id && activeShop.createdBy === user.id);
 
+  // Calcul précis du statut d'abonnement / essai 7 jours et du mode lecture seule
+  const subscriptionInfo = (() => {
+    if (!activeShop) {
+      return {
+        effectiveStatus: 'trial' as SubscriptionStatus,
+        isReadOnly: false,
+        daysRemaining: 7,
+        startsAt: null as string | null,
+        expiresAt: null as string | null,
+        planName: 'Essai gratuit (7 jours)',
+      };
+    }
+    if (activeShop.status === 'suspended') {
+      return {
+        effectiveStatus: 'suspended' as SubscriptionStatus,
+        isReadOnly: true,
+        daysRemaining: 0,
+        startsAt: activeShop.subscriptionStartsAt ?? activeShop.trialStartedAt ?? null,
+        expiresAt: activeShop.subscriptionExpiresAt ?? activeShop.trialEndsAt ?? null,
+        planName: 'Suspendu',
+      };
+    }
+
+    const nowMs = Date.now();
+    const rawStatus = activeShop.subscriptionStatus || 'trial';
+
+    if (rawStatus === 'active' && activeShop.subscriptionExpiresAt) {
+      const expMs = new Date(activeShop.subscriptionExpiresAt).getTime();
+      const diffDays = Math.max(0, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24)));
+      const expired = expMs <= nowMs;
+      const planObj = plans.find((p) => p.id === activeShop.currentPlanId);
+      return {
+        effectiveStatus: (expired ? 'expired' : 'active') as SubscriptionStatus,
+        isReadOnly: expired,
+        daysRemaining: diffDays,
+        startsAt: activeShop.subscriptionStartsAt ?? null,
+        expiresAt: activeShop.subscriptionExpiresAt,
+        planName: planObj?.name || 'Abonnement actif',
+      };
+    }
+
+    if (rawStatus === 'trial' && activeShop.trialEndsAt) {
+      const expMs = new Date(activeShop.trialEndsAt).getTime();
+      const diffDays = Math.max(0, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24)));
+      const expired = expMs <= nowMs;
+      return {
+        effectiveStatus: (expired ? 'expired' : 'trial') as SubscriptionStatus,
+        isReadOnly: expired,
+        daysRemaining: diffDays,
+        startsAt: activeShop.trialStartedAt ?? null,
+        expiresAt: activeShop.trialEndsAt,
+        planName: 'Essai gratuit (7 jours)',
+      };
+    }
+
+    if (rawStatus === 'expired') {
+      return {
+        effectiveStatus: 'expired' as SubscriptionStatus,
+        isReadOnly: true,
+        daysRemaining: 0,
+        startsAt: activeShop.subscriptionStartsAt ?? activeShop.trialStartedAt ?? null,
+        expiresAt: activeShop.subscriptionExpiresAt ?? activeShop.trialEndsAt ?? null,
+        planName:
+          plans.find((p) => p.id === activeShop.currentPlanId)?.name || 'Essai gratuit terminé',
+      };
+    }
+
+    return {
+      effectiveStatus: 'trial' as SubscriptionStatus,
+      isReadOnly: false,
+      daysRemaining: 7,
+      startsAt: activeShop.trialStartedAt ?? null,
+      expiresAt: activeShop.trialEndsAt ?? null,
+      planName: 'Essai gratuit (7 jours)',
+    };
+  })();
+
   return {
     isSupabaseConfigured,
     user,
@@ -653,6 +863,13 @@ export function useCloudAuth() {
     currentUserRole,
     isAdmin,
     isSaasAdmin,
+    plans,
+    transactions,
+    auditLogs,
+    notifications,
+    subscriptionInfo,
+    markNotificationRead,
+    refreshSubscription: () => loadSubscriptionContext(activeShop?.id ?? null),
     displayName,
     setDisplayName,
     selectShop,

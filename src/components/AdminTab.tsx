@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  Bell,
+  Check,
   Download,
   Package,
   ShieldCheck,
@@ -18,6 +20,7 @@ import type {
   ShopInfo,
   ShopMemberInfo,
   ShopMemberRole,
+  ShopNotification,
   ShopSettings,
 } from '../types';
 import {
@@ -39,10 +42,13 @@ interface AdminTabProps {
   products: Product[];
   summaryRows: ProductSummaryRow[];
   history: ClosedDayRecord[];
+  notifications?: ShopNotification[];
   settings: ShopSettings;
   onBack?: () => void;
   onGoToStock: () => void;
   onGoToEmployees?: () => void;
+  onGoToSubscription?: () => void;
+  onMarkNotificationRead?: (id: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -63,10 +69,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   products,
   summaryRows,
   history,
+  notifications = [],
   settings,
   onBack,
   onGoToStock,
   onGoToEmployees,
+  onGoToSubscription,
+  onMarkNotificationRead,
   onNotify,
 }) => {
   const currency = normalizeCurrency(settings.currency);
@@ -377,6 +386,54 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Notifications & Rappels d'abonnement */}
+      {notifications.length > 0 && (
+        <div className="card stack-sm">
+          <div className="row-between">
+            <h2 className="section-title row-gap-xs">
+              <Bell size={17} className="text-primary" />
+              <span>
+                Notifications (
+                {notifications.filter((n) => !n.is_read).length} non lue
+                {notifications.filter((n) => !n.is_read).length > 1 ? 's' : ''})
+              </span>
+            </h2>
+            {onGoToSubscription && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={onGoToSubscription}
+              >
+                Mon abonnement
+              </button>
+            )}
+          </div>
+          <div className="stack-xs">
+            {notifications.slice(0, 6).map((n) => (
+              <div
+                key={n.id}
+                className={`sub-card row-between ${!n.is_read ? 'notif-unread' : ''}`}
+              >
+                <div className="flex-1" style={{ minWidth: 0 }}>
+                  <strong className="small">{n.title}</strong>
+                  <div className="tiny muted">{n.message}</div>
+                </div>
+                {!n.is_read && onMarkNotificationRead && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Marquer comme lu"
+                    onClick={() => onMarkNotificationRead(n.id)}
+                  >
+                    <Check size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Ventes du jour par vendeuse */}
       <div className="card stack-sm">

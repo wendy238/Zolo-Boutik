@@ -124,6 +124,55 @@ export interface BoutikData {
 
 export type ShopPlan = 'free' | 'pro' | 'business';
 export type ShopStatus = 'active' | 'suspended';
+export type SubscriptionStatus = 'trial' | 'active' | 'expired' | 'suspended';
+export type PaymentMethod = 'moncash' | 'natcash';
+export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  price_htg: number;
+  duration_days: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  shop_id: string;
+  shop_name?: string;
+  plan_id: string;
+  payment_method: PaymentMethod;
+  amount_htg: number;
+  gateway: string;
+  gateway_reference: string | null;
+  status: TransactionStatus;
+  created_at: string;
+  verified_at: string | null;
+}
+
+export interface SubscriptionAuditLog {
+  id: string;
+  shop_id: string;
+  action: string;
+  actor_email: string;
+  old_status: string | null;
+  new_status: string | null;
+  old_expires_at: string | null;
+  new_expires_at: string | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface ShopNotification {
+  id: string;
+  shop_id: string;
+  type: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
 
 export interface ShopInfo {
   id: string;
@@ -133,6 +182,12 @@ export interface ShopInfo {
   createdBy?: string | null;
   plan?: ShopPlan;
   status?: ShopStatus;
+  subscriptionStatus?: SubscriptionStatus;
+  currentPlanId?: string | null;
+  trialStartedAt?: string | null;
+  trialEndsAt?: string | null;
+  subscriptionStartsAt?: string | null;
+  subscriptionExpiresAt?: string | null;
 }
 
 export interface SaasGlobalStats {
@@ -140,12 +195,17 @@ export interface SaasGlobalStats {
   total_shops: number;
   active_shops: number;
   suspended_shops: number;
+  trial_shops?: number;
   paid_shops: number;
+  expired_shops?: number;
   total_products: number;
   sales_today_htg: number;
   sales_today_count: number;
   total_closed_days: number;
   total_closed_revenue_htg: number;
+  monthly_revenue_htg?: number;
+  annual_revenue_htg?: number;
+  total_subscription_revenue_htg?: number;
 }
 
 export interface SaasShopRow {
@@ -155,6 +215,12 @@ export interface SaasShopRow {
   currency: string;
   plan: ShopPlan;
   status: ShopStatus;
+  subscription_status?: SubscriptionStatus;
+  current_plan_id?: string | null;
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
+  subscription_starts_at?: string | null;
+  subscription_expires_at?: string | null;
   admin_note: string;
   created_at: string;
   created_by: string | null;
@@ -184,6 +250,8 @@ export interface SaasDashboardData {
   stats: SaasGlobalStats;
   shops: SaasShopRow[];
   users: SaasUserRow[];
+  plans?: SubscriptionPlan[];
+  transactions?: PaymentTransaction[];
 }
 
 export interface SaasShopDetails {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   ClipboardCheck,
   Cloud,
@@ -22,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppView, CurrencyCode } from './types';
+import { supabase } from './lib/supabase';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -49,9 +51,23 @@ const INSTALL_DISMISSED_KEY = 'zolo_boutik_install_banner_dismissed';
 export function App() {
   const auth = useCloudAuth();
   const pwa = usePwaInstall();
+
+  const notify = (message: string, undoSaleId?: string) => {
+    setToast({ message, undoSaleId });
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      setToast(null);
+    }, undoSaleId ? 3800 : 2800);
+  };
+
   const store = useBoutikStore({
     activeShop: auth.activeShop,
     sellerName: auth.displayName,
+    isReadOnly: auth.subscriptionInfo.isReadOnly,
+    onReadOnlyBlocked: () => {
+      notify('Abonnement expiré — Mode lecture seule actif. Renouvelle pour modifier.');
+      setActiveTab('subscription');
+    },
   });
   const { data, syncStatus } = store;
 
@@ -113,13 +129,51 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const notify = (message: string, undoSaleId?: string) => {
-    setToast({ message, undoSaleId });
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => {
-      setToast(null);
-    }, undoSaleId ? 3800 : 2800);
-  };
+  // Vérification automatique au retour de paiement i5 (/paiement/succes ou /paiement/annule)
+  useEffect(() => {
+    if (!auth.user || typeof window === 'undefined') return;
+    const path = window.location.pathname;
+    const params = new URLSearchParams(window.location.search);
+    const txId = params.get('tx');
+
+    if (path.startsWith('/paiement/annule')) {
+      setActiveTab('subscription');
+      notify('Paiement annulé.');
+      window.history.replaceState(null, '', '/');
+      return;
+    }
+
+    if (path.startsWith('/paiement/succes') && txId) {
+      setActiveTab('subscription');
+      (async () => {
+        try {
+          const sessionRes = supabase ? await supabase.auth.getSession() : null;
+          const token = sessionRes?.data?.session?.access_token;
+          if (!token) return;
+          const res = await fetch('/api/paiement/verifier', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ transactionId: txId }),
+          });
+          const body = (await res.json().catch(() => ({}))) as { status?: string };
+          if (body.status === 'completed') {
+            notify('Paiement confirmé ! Ton abonnement est activé.');
+          } else {
+            notify('Paiement en cours de confirmation…');
+          }
+          await auth.refreshShops();
+          await auth.refreshSubscription();
+        } catch {
+          notify('Vérification du paiement en cours…');
+        } finally {
+          window.history.replaceState(null, '', '/');
+        }
+      })();
+    }
+  }, [auth.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleInstallAppClick = async () => {
     const outcome = await pwa.triggerInstall();
@@ -519,6 +573,28 @@ export function App() {
 
         {/* Contenu principal */}
         <main className="main-content">
+          {/* Bannière Mode Lecture Seule (abonnement ou essai expiré) */}
+          {auth.subscriptionInfo.isReadOnly && activeTab !== 'subscription' && (
+            <div className="readonly-banner">
+              <div className="row-gap-xs flex-1">
+                <AlertTriangle size={18} className="text-danger" style={{ flexShrink: 0 }} />
+                <div>
+                  <strong className="small">Abonnement expiré — Mode lecture seule</strong>
+                  <div className="tiny muted">
+                    Tes données sont conservées. Renouvelle pour enregistrer de nouvelles ventes.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setActiveTab('subscription')}
+              >
+                Renouveler
+              </button>
+            </div>
+          )}
+
           {/* Bannière « Télécharger l'application » visible uniquement une fois connecté et si pas encore installée */}
           {!pwa.isInstalled && !installBannerDismissed && activeTab !== 'settings' && (
             <div className="install-banner">
@@ -562,6 +638,7 @@ export function App() {
               currency={activeCurrency}
               onAddProductSale={(prod, qty, src, price) => {
                 const entry = store.addProductSale(prod, qty, src, price);
+                if (!entry) return;
                 notify(
                   `+${qty} ${prod.name} (${formatMoney(entry.quantity * entry.unitPrice, activeCurrency)})`,
                   entry.id,
@@ -569,6 +646,7 @@ export function App() {
               }}
               onAddCustomSale={(params) => {
                 const entry = store.addCustomSale(params);
+                if (!entry) return;
                 notify(
                   `+${entry.quantity} ${entry.productName} (${formatMoney(entry.quantity * entry.unitPrice, activeCurrency)})`,
                   entry.id,
@@ -602,7 +680,8 @@ export function App() {
               onSetNote={store.setDayNote}
               onSetDateKey={store.setDateKey}
               onCloseDay={(carryOver) => {
-                store.closeCurrentDay(carryOver);
+                const rec = store.closeCurrentDay(carryOver);
+                if (!rec) return;
                 notify('Journée clôturée et archivée !');
                 setActiveTab('history');
               }}
@@ -644,10 +723,13 @@ export function App() {
               products={data.products}
               summaryRows={summaryRows}
               history={data.history}
+              notifications={auth.notifications}
               settings={data.settings}
               onBack={() => setActiveTab('sell')}
               onGoToStock={() => setActiveTab('stock')}
               onGoToEmployees={() => setActiveTab('settings')}
+              onGoToSubscription={() => setActiveTab('subscription')}
+              onMarkNotificationRead={auth.markNotificationRead}
               onNotify={notify}
             />
           )}
@@ -656,7 +738,16 @@ export function App() {
             <SubscriptionPage
               activeShop={auth.activeShop}
               isSaasAdmin={auth.isSaasAdmin}
+              currency={activeCurrency}
+              plans={auth.plans}
+              transactions={auth.transactions}
+              auditLogs={auth.auditLogs}
+              subscriptionInfo={auth.subscriptionInfo}
               onBack={() => setActiveTab('sell')}
+              onRefreshSubscription={async () => {
+                await auth.refreshShops();
+                await auth.refreshSubscription();
+              }}
               onOpenSaasAdmin={() => setShowSaasConsole(true)}
               onNotify={notify}
             />

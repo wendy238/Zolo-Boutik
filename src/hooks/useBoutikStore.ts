@@ -130,14 +130,27 @@ function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
 interface UseBoutikStoreOptions {
   activeShop: ShopInfo | null;
   sellerName: string;
+  isReadOnly?: boolean;
+  onReadOnlyBlocked?: () => void;
 }
 
-export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions) {
+export function useBoutikStore({
+  activeShop,
+  sellerName,
+  isReadOnly = false,
+  onReadOnlyBlocked,
+}: UseBoutikStoreOptions) {
   const shopId = activeShop?.id ?? null;
   const [data, setData] = useState<BoutikData>(() => loadStoredData(activeShop, sellerName));
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     shopId ? (navigator.onLine ? 'syncing' : 'offline') : 'local',
   );
+
+  const guardWrite = useCallback((): boolean => {
+    if (!isReadOnly) return true;
+    onReadOnlyBlocked?.();
+    return false;
+  }, [isReadOnly, onReadOnlyBlocked]);
 
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -516,7 +529,8 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       quantity = 1,
       source: SaleEntry['source'] = 'tap',
       overridePrice?: number,
-    ): SaleEntry => {
+    ): SaleEntry | null => {
+      if (!guardWrite()) return null;
       const entry: SaleEntry = {
         id: generateId('sale'),
         productId: product.id,
@@ -540,7 +554,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       upsertSaleCloud(entry, dateKey);
       return entry;
     },
-    [vibrate, activeSeller, upsertSaleCloud],
+    [guardWrite, vibrate, activeSeller, upsertSaleCloud],
   );
 
   const addCustomSale = useCallback(
@@ -551,7 +565,8 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       category: CategoryId;
       saveToCatalog: boolean;
       openingStock?: number | null;
-    }): SaleEntry => {
+    }): SaleEntry | null => {
+      if (!guardWrite()) return null;
       const cleanName = params.name.trim();
       const qty = Math.max(1, params.quantity);
       const price = Math.max(0, params.unitPrice);
@@ -599,11 +614,12 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       upsertSaleCloud(entry, dateKey);
       return entry;
     },
-    [vibrate, activeSeller, upsertProductCloud, upsertSaleCloud],
+    [guardWrite, vibrate, activeSeller, upsertProductCloud, upsertSaleCloud],
   );
 
   const removeSale = useCallback(
     (saleId: string) => {
+      if (!guardWrite()) return;
       setData((prev) => ({
         ...prev,
         currentDay: {
@@ -623,11 +639,12 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
           .then();
       }
     },
-    [shopId],
+    [guardWrite, shopId],
   );
 
   const updateSaleQuantity = useCallback(
     (saleId: string, quantity: number) => {
+      if (!guardWrite()) return;
       const dateKey = dataRef.current.currentDay.dateKey;
       let updated: SaleEntry | null = null;
       setData((prev) => ({
@@ -658,18 +675,19 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         }
       }
     },
-    [shopId, upsertSaleCloud],
+    [guardWrite, shopId, upsertSaleCloud],
   );
 
   const updateCashDay = useCallback(
     (updater: (day: CurrentDayState) => CurrentDayState) => {
+      if (!guardWrite()) return;
       setData((prev) => {
         const nextDay = updater(prev.currentDay);
         syncCashDayToCloud(nextDay);
         return { ...prev, currentDay: nextDay };
       });
     },
-    [syncCashDayToCloud],
+    [guardWrite, syncCashDayToCloud],
   );
 
   const setOpeningCash = useCallback(
@@ -787,6 +805,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       openingStock: number | null;
       lowStockThreshold: number;
     }) => {
+      if (!guardWrite()) return null;
       const prod: Product = {
         id: generateId('prod'),
         name: input.name.trim(),
@@ -805,7 +824,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
       upsertProductCloud(prod);
       return prod;
     },
-    [upsertProductCloud],
+    [guardWrite, upsertProductCloud],
   );
 
   const updateProduct = useCallback(
@@ -818,6 +837,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
         >
       >,
     ) => {
+      if (!guardWrite()) return;
       let updated: Product | null = null;
       setData((prev) => ({
         ...prev,
@@ -834,7 +854,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
 
   const restockProduct = useCallback(
     (id: string, addedQty: number) => {
-      if (addedQty === 0) return;
+      if (!guardWrite() || addedQty === 0) return;
       let updated: Product | null = null;
       setData((prev) => ({
         ...prev,
@@ -854,6 +874,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
 
   const deleteProduct = useCallback(
     (id: string) => {
+      if (!guardWrite()) return;
       setData((prev) => ({
         ...prev,
         products: prev.products.filter((p) => p.id !== id),
@@ -874,6 +895,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
   );
 
   const clearCatalog = useCallback(() => {
+    if (!guardWrite()) return;
     setData((prev) => ({ ...prev, products: [] }));
     if (supabase && shopId && navigator.onLine) {
       supabase.from('shop_products').delete().eq('shop_id', shopId).then();
@@ -881,7 +903,8 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
   }, [shopId]);
 
   const closeCurrentDay = useCallback(
-    (carryOverStock = true): ClosedDayRecord => {
+    (carryOverStock = true): ClosedDayRecord | null => {
+      if (!guardWrite()) return null;
       const prev = dataRef.current;
       const summaryRows = computeProductSummary(prev.currentDay.sales, prev.products);
       const totals = computeDayTotals(prev.currentDay, summaryRows);
@@ -986,6 +1009,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
   );
 
   const clearCurrentDaySales = useCallback(() => {
+    if (!guardWrite()) return;
     const dateKey = dataRef.current.currentDay.dateKey;
     setData((prev) => ({
       ...prev,
@@ -1007,6 +1031,7 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
 
   const deleteHistoryRecord = useCallback(
     (id: string) => {
+      if (!guardWrite()) return;
       setData((prev) => ({
         ...prev,
         history: prev.history.filter((h) => h.id !== id),
@@ -1026,12 +1051,16 @@ export function useBoutikStore({ activeShop, sellerName }: UseBoutikStoreOptions
     [shopId],
   );
 
-  const updateSettings = useCallback((patch: Partial<ShopSettings>) => {
-    setData((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-    }));
-  }, []);
+  const updateSettings = useCallback(
+    (patch: Partial<ShopSettings>) => {
+      if (!guardWrite()) return;
+      setData((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+      }));
+    },
+    [guardWrite],
+  );
 
   const exportBackupJson = useCallback((): string => {
     return JSON.stringify(data, null, 2);

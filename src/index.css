@@ -3134,6 +3134,39 @@ button {
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.12);
 }
 
+.readonly-banner {
+  background: var(--danger-soft);
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notif-unread {
+  border-left: 3px solid var(--primary);
+  background: #f3fbf9;
+}
+
+.status-pill.trial {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.saas-tabs.saas-tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 480px) {
+  .saas-tabs.saas-tabs-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 @media (max-width: 400px) {
   .top-bar-inner {
     padding: 8px 10px;

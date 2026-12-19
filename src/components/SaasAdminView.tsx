@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   Ban,
   Building2,
+  CalendarPlus,
   CheckCircle2,
   Copy,
+  CreditCard,
   Crown,
   Database,
   Download,
@@ -25,6 +27,8 @@ import type {
   SaasShopRow,
   ShopPlan,
   ShopStatus,
+  SubscriptionPlan,
+  SubscriptionStatus,
 } from '../types';
 import {
   convertFromHTG,
@@ -41,8 +45,8 @@ interface SaasAdminViewProps {
   onNotify: (msg: string) => void;
 }
 
-type SaasTab = 'overview' | 'shops' | 'users';
-type ShopFilter = 'all' | 'active' | 'paid' | 'suspended';
+type SaasTab = 'overview' | 'shops' | 'users' | 'payments';
+type ShopFilter = 'all' | 'trial' | 'active' | 'expired' | 'suspended';
 
 function formatShortDate(iso?: string | null): string {
   if (!iso) return '—';
@@ -99,6 +103,18 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
   const [editNote, setEditNote] = useState('');
   const [savingShop, setSavingShop] = useState(false);
 
+  // Gestion manuelle de l'abonnement & prolongation
+  const [editSubStatus, setEditSubStatus] = useState<SubscriptionStatus>('trial');
+  const [extendDays, setExtendDays] = useState('0');
+  const [subReason, setSubReason] = useState('');
+  const [savingSub, setSavingSub] = useState(false);
+
+  // Édition des tarifs SaaS
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [planPriceInput, setPlanPriceInput] = useState('');
+  const [planDaysInput, setPlanDaysInput] = useState('');
+  const [savingPlan, setSavingPlan] = useState(false);
+
   const loadDashboard = useCallback(async () => {
     if (!supabase) {
       setErrorMsg('Supabase non configuré.');
@@ -133,6 +149,9 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
     setEditPlan(shop.plan || 'free');
     setEditStatus(shop.status || 'active');
     setEditNote(shop.admin_note || '');
+    setEditSubStatus(shop.subscription_status || 'trial');
+    setExtendDays('0');
+    setSubReason('');
     setShopDetails(null);
     if (!supabase) return;
     setDetailsLoading(true);
@@ -203,9 +222,11 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
     if (!dashboard?.shops) return [];
     const q = shopSearch.trim().toLowerCase();
     return dashboard.shops.filter((s) => {
-      if (shopFilter === 'active' && s.status !== 'active') return false;
+      const subStat = s.subscription_status || 'trial';
+      if (shopFilter === 'trial' && subStat !== 'trial') return false;
+      if (shopFilter === 'active' && subStat !== 'active') return false;
+      if (shopFilter === 'expired' && subStat !== 'expired') return false;
       if (shopFilter === 'suspended' && s.status !== 'suspended') return false;
-      if (shopFilter === 'paid' && s.plan === 'free') return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
@@ -215,6 +236,59 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
       );
     });
   }, [dashboard, shopSearch, shopFilter]);
+
+  const handleSavePlan = async (plan: SubscriptionPlan) => {
+    if (!supabase) return;
+    const price = parseFloat(planPriceInput);
+    const days = parseInt(planDaysInput, 10);
+    if (Number.isNaN(price) || price < 0 || Number.isNaN(days) || days < 1) return;
+    setSavingPlan(true);
+    try {
+      const { error } = await supabase.rpc('saas_update_plan', {
+        p_plan_id: plan.id,
+        p_price_htg: price,
+        p_duration_days: days,
+      });
+      if (error) {
+        onNotify(`Erreur : ${error.message}`);
+        return;
+      }
+      onNotify(`Tarif « ${plan.name} » mis à jour (${price} HTG / ${days} j).`);
+      setEditingPlanId(null);
+      await loadDashboard();
+    } finally {
+      setSavingPlan(false);
+    }
+  };
+
+  const handleManageSubscription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !selectedShop) return;
+    setSavingSub(true);
+    try {
+      const days = Math.max(0, parseInt(extendDays, 10) || 0);
+      const { error } = await supabase.rpc('saas_manage_subscription', {
+        p_shop_id: selectedShop.id,
+        p_subscription_status: editSubStatus,
+        p_extend_days: days,
+        p_reason: subReason.trim() || 'Modification manuelle Super-Admin',
+      });
+      if (error) {
+        onNotify(`Erreur : ${error.message}`);
+        return;
+      }
+      onNotify(
+        days > 0
+          ? `Prolongation de +${days} jours accordée à ${selectedShop.name}.`
+          : `Statut d'abonnement mis à jour pour ${selectedShop.name}.`,
+      );
+      setSelectedShop(null);
+      await loadDashboard();
+      onRefreshUserShops();
+    } finally {
+      setSavingSub(false);
+    }
+  };
 
   const filteredUsers = useMemo(() => {
     if (!dashboard?.users) return [];
@@ -413,13 +487,13 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
           dashboard && (
             <div className="stack-md">
               {/* Navigation interne Console SaaS */}
-              <div className="saas-tabs">
+              <div className="saas-tabs saas-tabs-4">
                 <button
                   type="button"
                   className={`saas-tab-btn ${tab === 'overview' ? 'active' : ''}`}
                   onClick={() => setTab('overview')}
                 >
-                  <TrendingUp size={15} /> Vue globale
+                  <TrendingUp size={15} /> Global
                 </button>
                 <button
                   type="button"
@@ -427,6 +501,13 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                   onClick={() => setTab('shops')}
                 >
                   <Store size={15} /> Boutiques ({dashboard.stats.total_shops})
+                </button>
+                <button
+                  type="button"
+                  className={`saas-tab-btn ${tab === 'payments' ? 'active' : ''}`}
+                  onClick={() => setTab('payments')}
+                >
+                  <CreditCard size={15} /> Paiements
                 </button>
                 <button
                   type="button"
@@ -442,33 +523,51 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                 <div className="stack-md">
                   <div className="grid-2">
                     <div className="stat-card">
-                      <span className="muted tiny">Boutiques clientes</span>
-                      <strong className="stat-value text-primary">
-                        {dashboard.stats.total_shops}
-                      </strong>
-                      <span className="muted tiny">
-                        {dashboard.stats.active_shops} actives •{' '}
-                        {dashboard.stats.paid_shops} payantes •{' '}
-                        {dashboard.stats.suspended_shops} suspendues
-                      </span>
-                    </div>
-
-                    <div className="stat-card">
                       <span className="muted tiny">Utilisateurs inscrits</span>
                       <strong className="stat-value">{dashboard.stats.total_users}</strong>
                       <span className="muted tiny">
-                        {dashboard.stats.total_products} produits créés
+                        {dashboard.stats.total_shops} boutiques • {dashboard.stats.total_products} produits
                       </span>
                     </div>
 
                     <div className="stat-card">
-                      <span className="muted tiny">Volume du jour (toutes boutiques)</span>
+                      <span className="muted tiny">Essai / Actifs / Expirés</span>
+                      <strong className="stat-value text-primary">
+                        {dashboard.stats.trial_shops ?? 0} / {dashboard.stats.paid_shops} /{' '}
+                        {dashboard.stats.expired_shops ?? 0}
+                      </strong>
+                      <span className="muted tiny">
+                        {dashboard.stats.suspended_shops} suspendue(s)
+                      </span>
+                    </div>
+
+                    <div className="stat-card">
+                      <span className="muted tiny">Revenus mensuels (abonnements)</span>
+                      <strong className="stat-value text-primary">
+                        {formatMoney(dashboard.stats.monthly_revenue_htg ?? 0, currency)}
+                      </strong>
+                      <span className="muted tiny">
+                        = {formatMoney(dashboard.stats.monthly_revenue_htg ?? 0, otherCurrency)}
+                      </span>
+                    </div>
+
+                    <div className="stat-card">
+                      <span className="muted tiny">Revenus annuels (abonnements)</span>
+                      <strong className="stat-value">
+                        {formatMoney(dashboard.stats.annual_revenue_htg ?? 0, currency)}
+                      </strong>
+                      <span className="muted tiny">
+                        = {formatMoney(dashboard.stats.annual_revenue_htg ?? 0, otherCurrency)}
+                      </span>
+                    </div>
+
+                    <div className="stat-card">
+                      <span className="muted tiny">Ventes du jour (boutiques)</span>
                       <strong className="stat-value text-primary">
                         {formatMoney(dashboard.stats.sales_today_htg, currency)}
                       </strong>
                       <span className="muted tiny">
-                        = {formatMoney(dashboard.stats.sales_today_htg, otherCurrency)} •{' '}
-                        {dashboard.stats.sales_today_count} ventes
+                        {dashboard.stats.sales_today_count} ventes aujourd'hui
                       </span>
                     </div>
 
@@ -478,11 +577,82 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                         {formatMoney(dashboard.stats.total_closed_revenue_htg, currency)}
                       </strong>
                       <span className="muted tiny">
-                        = {formatMoney(dashboard.stats.total_closed_revenue_htg, otherCurrency)} •{' '}
-                        {dashboard.stats.total_closed_days} bilans
+                        {dashboard.stats.total_closed_days} bilans clôturés
                       </span>
                     </div>
                   </div>
+
+                  {/* Tarifs configurables */}
+                  {dashboard.plans && dashboard.plans.length > 0 && (
+                    <div className="card stack-sm">
+                      <h2 className="section-title row-gap-xs">
+                        <CreditCard size={16} className="text-primary" />
+                        <span>Tarifs des abonnements (configurables)</span>
+                      </h2>
+                      <div className="stack-xs">
+                        {dashboard.plans.map((pl) => {
+                          const isEditing = editingPlanId === pl.id;
+                          return (
+                            <div key={pl.id} className="sub-card stack-xs">
+                              <div className="row-between">
+                                <div>
+                                  <strong className="small">{pl.name}</strong>
+                                  <div className="tiny muted">
+                                    {pl.price_htg} HTG • {pl.duration_days} jours
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    if (isEditing) {
+                                      setEditingPlanId(null);
+                                    } else {
+                                      setEditingPlanId(pl.id);
+                                      setPlanPriceInput(String(pl.price_htg));
+                                      setPlanDaysInput(String(pl.duration_days));
+                                    }
+                                  }}
+                                >
+                                  {isEditing ? 'Annuler' : 'Modifier'}
+                                </button>
+                              </div>
+
+                              {isEditing && (
+                                <div className="row-gap-xs" style={{ marginTop: 4 }}>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    className="input input-sm flex-1"
+                                    placeholder="Prix HTG"
+                                    value={planPriceInput}
+                                    onChange={(e) => setPlanPriceInput(e.target.value)}
+                                  />
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    className="input input-sm"
+                                    style={{ width: 90 }}
+                                    placeholder="Jours"
+                                    value={planDaysInput}
+                                    onChange={(e) => setPlanDaysInput(e.target.value)}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    disabled={savingPlan}
+                                    onClick={() => handleSavePlan(pl)}
+                                  >
+                                    OK
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Répartition Plans & Devises */}
                   <div className="card stack-sm">
@@ -599,8 +769,9 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                     {(
                       [
                         { id: 'all', label: `Toutes (${dashboard.shops.length})` },
-                        { id: 'active', label: `Actives (${dashboard.stats.active_shops})` },
-                        { id: 'paid', label: `Payantes (${dashboard.stats.paid_shops})` },
+                        { id: 'trial', label: `Essai (${dashboard.stats.trial_shops ?? 0})` },
+                        { id: 'active', label: `Actifs (${dashboard.stats.paid_shops})` },
+                        { id: 'expired', label: `Expirés (${dashboard.stats.expired_shops ?? 0})` },
                         {
                           id: 'suspended',
                           label: `Suspendues (${dashboard.stats.suspended_shops})`,
@@ -672,7 +843,52 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                 </div>
               )}
 
-              {/* ONGLET 3 : UTILISATEURS */}
+              {/* ONGLET 3 : PAIEMENTS & TRANSACTIONS */}
+              {tab === 'payments' && (
+                <div className="stack-sm">
+                  <div className="card stack-sm">
+                    <h2 className="section-title row-gap-xs">
+                      <CreditCard size={17} className="text-primary" />
+                      <span>Transactions i5 (MonCash / NatCash)</span>
+                    </h2>
+                    {!dashboard.transactions || dashboard.transactions.length === 0 ? (
+                      <p className="muted small" style={{ margin: 0 }}>
+                        Aucune transaction enregistrée pour le moment.
+                      </p>
+                    ) : (
+                      <div className="stack-xs">
+                        {dashboard.transactions.map((tx) => (
+                          <div key={tx.id} className="admin-audit-row">
+                            <div>
+                              <strong className="small">
+                                {tx.shop_name || 'Boutique'} • {tx.amount_htg} HTG (
+                                {tx.payment_method.toUpperCase()})
+                              </strong>
+                              <div className="tiny muted">
+                                {formatDateTime(tx.created_at)} • {tx.plan_id}
+                                {tx.gateway_reference ? ` • Réf: ${tx.gateway_reference}` : ''}
+                              </div>
+                            </div>
+                            <span
+                              className={`status-pill ${
+                                tx.status === 'completed'
+                                  ? 'active'
+                                  : tx.status === 'pending'
+                                    ? 'pending'
+                                    : 'suspended'
+                              }`}
+                            >
+                              {tx.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ONGLET 4 : UTILISATEURS */}
               {tab === 'users' && (
                 <div className="stack-sm">
                   <div className="input-icon-wrap">
@@ -843,6 +1059,63 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                     <Trash2 size={14} />
                   </button>
                 </div>
+              </form>
+
+              {/* Prolongation & Statut manuel d'abonnement (traçabilité) */}
+              <form onSubmit={handleManageSubscription} className="sub-card stack-xs">
+                <div className="row-between">
+                  <strong className="small row-gap-xs">
+                    <CalendarPlus size={15} className="text-primary" />
+                    <span>Gestion manuelle de l'abonnement</span>
+                  </strong>
+                  <span className="tiny muted">
+                    {selectedShop.subscription_status || 'trial'}
+                  </span>
+                </div>
+                <div className="grid-2">
+                  <div>
+                    <label className="field-label" htmlFor="saas-sub-status">
+                      Statut abonnement
+                    </label>
+                    <select
+                      id="saas-sub-status"
+                      className="input input-sm"
+                      value={editSubStatus}
+                      onChange={(e) => setEditSubStatus(e.target.value as SubscriptionStatus)}
+                    >
+                      <option value="trial">Essai gratuit</option>
+                      <option value="active">Actif</option>
+                      <option value="expired">Expiré (Lecture seule)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="saas-extend-days">
+                      Prolonger de (+ jours)
+                    </label>
+                    <input
+                      id="saas-extend-days"
+                      type="number"
+                      min="0"
+                      className="input input-sm"
+                      value={extendDays}
+                      onChange={(e) => setExtendDays(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  className="input input-sm"
+                  placeholder="Motif (pour l'historique d'audit)…"
+                  value={subReason}
+                  onChange={(e) => setSubReason(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-outline btn-sm btn-full"
+                  disabled={savingSub}
+                >
+                  {savingSub ? 'Application…' : 'Appliquer prolongation / statut'}
+                </button>
               </form>
 
               {/* Membres de cette boutique */}
