@@ -64,6 +64,16 @@ function createInitialData(shop: ShopInfo | null, sellerName: string): BoutikDat
       shopName: shop?.name || 'Zolo Boutik',
       sellerName,
       currency: normalizeCurrency(shop?.currency),
+      shopType: 'Boutique / Mini-market',
+      shopPhone: '',
+      shopAddress: '',
+      autoCarryOverStock: true,
+      soundFeedback: true,
+      notifications: {
+        lowStockAlerts: true,
+        dailySummaryReminder: true,
+        teamSalesAlerts: true,
+      },
     },
     products: [],
     currentDay: createFreshDay(),
@@ -91,6 +101,10 @@ function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
         shopName: shop?.name || parsed.settings?.shopName || base.settings.shopName,
         sellerName: sellerName || parsed.settings?.sellerName || '',
         currency: normalizeCurrency(shop?.currency || parsed.settings?.currency),
+        notifications: {
+          ...base.settings.notifications!,
+          ...(parsed.settings?.notifications || {}),
+        },
       },
       products: Array.isArray(parsed.products) ? parsed.products : base.products,
       currentDay: {

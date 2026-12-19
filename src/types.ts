@@ -95,11 +95,23 @@ export interface ClosedDayRecord {
 
 export type CurrencyCode = 'HTG' | '$HT';
 
+export interface NotificationSettings {
+  lowStockAlerts: boolean;
+  dailySummaryReminder: boolean;
+  teamSalesAlerts: boolean;
+}
+
 export interface ShopSettings {
   shopName: string;
   sellerName: string;
   currency: CurrencyCode;
   adminPin?: string;
+  shopType?: string;
+  shopPhone?: string;
+  shopAddress?: string;
+  autoCarryOverStock?: boolean;
+  soundFeedback?: boolean;
+  notifications?: NotificationSettings;
 }
 
 export interface BoutikData {
@@ -203,4 +215,11 @@ export interface ShopMemberInfo {
 
 export type SyncStatus = 'local' | 'synced' | 'syncing' | 'offline';
 
-export type TabId = 'sell' | 'control' | 'stock' | 'history' | 'admin' | 'settings';
+export type TabId = 'sell' | 'control' | 'stock' | 'history' | 'settings';
+
+export type AppView =
+  | TabId
+  | 'dashboard'
+  | 'subscription'
+  | 'account'
+  | 'support';

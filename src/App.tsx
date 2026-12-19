@@ -3,21 +3,25 @@ import {
   Ban,
   ClipboardCheck,
   Cloud,
+  CreditCard,
   Crown,
   Download,
+  HelpCircle,
   History,
+  LayoutDashboard,
   LogOut,
+  Menu,
   Package,
   RefreshCw,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Undo2,
+  User as UserIcon,
   WifiOff,
   X,
 } from 'lucide-react';
-import type { CurrencyCode, TabId } from './types';
+import type { AppView, CurrencyCode } from './types';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -29,6 +33,7 @@ import { StockTab } from './components/StockTab';
 import { HistoryTab } from './components/HistoryTab';
 import { AdminTab } from './components/AdminTab';
 import { SettingsTab } from './components/SettingsTab';
+import { AccountPage, SubscriptionPage, SupportPage } from './components/MenuPages';
 import { SaasAdminView } from './components/SaasAdminView';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
@@ -50,7 +55,8 @@ export function App() {
   });
   const { data, syncStatus } = store;
 
-  const [activeTab, setActiveTab] = useState<TabId>('sell');
+  const [activeTab, setActiveTab] = useState<AppView>('sell');
+  const [showMainMenu, setShowMainMenu] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('signup');
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [openAddProductSignal, setOpenAddProductSignal] = useState(0);
@@ -65,6 +71,9 @@ export function App() {
   const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(
     () => sessionStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
   );
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [newPasswordBusy, setNewPasswordBusy] = useState(false);
+  const [newPasswordError, setNewPasswordError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
@@ -92,13 +101,6 @@ export function App() {
       setShowAuthModal(false);
     }
   }, [auth.user, auth.activeShop]);
-
-  // Revenir sur Vendre si l'utilisateur change vers une boutique où il n'est pas Admin
-  useEffect(() => {
-    if (activeTab === 'admin' && !auth.isAdmin) {
-      setActiveTab('sell');
-    }
-  }, [activeTab, auth.isAdmin]);
 
   // Ouvrir la console SaaS si l'URL passe à #saas-admin
   useEffect(() => {
@@ -164,6 +166,78 @@ export function App() {
     );
   }
 
+  // Récupération / changement de mot de passe (retour depuis un lien email Supabase)
+  if (auth.user && auth.passwordRecoveryMode) {
+    return (
+      <>
+        <div className="splash-screen" style={{ padding: 20 }}>
+          <div className="modal-sheet" style={{ maxWidth: 420 }}>
+            <div className="modal-header">
+              <h3>Nouveau mot de passe</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={auth.cancelPasswordRecovery}
+                aria-label="Fermer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              Choisis un nouveau mot de passe pour ton compte <strong>{auth.user.email}</strong>.
+            </p>
+            {newPasswordError && <div className="alert-box danger">{newPasswordError}</div>}
+            <form
+              className="stack-sm"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setNewPasswordError(null);
+                setNewPasswordBusy(true);
+                const res = await auth.updatePassword(newPasswordInput);
+                setNewPasswordBusy(false);
+                if (res.error) {
+                  setNewPasswordError(res.error);
+                } else {
+                  setNewPasswordInput('');
+                  notify('Mot de passe mis à jour !');
+                }
+              }}
+            >
+              <div>
+                <label className="field-label" htmlFor="recovery-new-pass">
+                  Nouveau mot de passe (min. 6 caractères)
+                </label>
+                <input
+                  id="recovery-new-pass"
+                  type="password"
+                  className="input"
+                  minLength={6}
+                  placeholder="Minimum 6 caractères"
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn btn-primary btn-full btn-lg"
+                disabled={newPasswordBusy}
+              >
+                {newPasswordBusy ? 'Enregistrement…' : 'Enregistrer le mot de passe'}
+              </button>
+            </form>
+          </div>
+        </div>
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // Console Super-Admin SaaS (accessible dès que connecté, même sans boutique)
   if (auth.user && showSaasConsole) {
     return (
@@ -212,6 +286,7 @@ export function App() {
           displayName={auth.displayName}
           onSignIn={auth.signIn}
           onSignUp={auth.signUp}
+          onRequestPasswordReset={auth.requestPasswordReset}
           onSignOut={async () => {
             await auth.signOut();
             setShowAuthModal(false);
@@ -344,9 +419,103 @@ export function App() {
                   = {formatMoney(dayTotals.totalSales, otherCurrency)}
                 </span>
               </button>
+
+              <button
+                type="button"
+                className="menu-trigger-btn"
+                aria-label="Ouvrir le menu"
+                aria-expanded={showMainMenu}
+                onClick={() => setShowMainMenu((v) => !v)}
+                title="Menu"
+              >
+                <Menu size={20} />
+              </button>
             </div>
           </div>
         </header>
+
+        {/* Menu ☰ (Tableau de bord, Abonnement, Gestion du compte, Assistance, Déconnexion) */}
+        {showMainMenu && (
+          <div className="menu-backdrop" onClick={() => setShowMainMenu(false)}>
+            <div
+              className="menu-dropdown"
+              role="menu"
+              aria-label="Menu principal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className={`menu-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('dashboard');
+                  setShowMainMenu(false);
+                }}
+              >
+                <LayoutDashboard size={17} />
+                <span>Tableau de bord</span>
+              </button>
+
+              <button
+                type="button"
+                className={`menu-item ${activeTab === 'subscription' ? 'active' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('subscription');
+                  setShowMainMenu(false);
+                }}
+              >
+                <CreditCard size={17} />
+                <span>Abonnement</span>
+              </button>
+
+              <button
+                type="button"
+                className={`menu-item ${activeTab === 'account' ? 'active' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('account');
+                  setShowMainMenu(false);
+                }}
+              >
+                <UserIcon size={17} />
+                <span>Gestion du compte</span>
+              </button>
+
+              <button
+                type="button"
+                className={`menu-item ${activeTab === 'support' ? 'active' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('support');
+                  setShowMainMenu(false);
+                }}
+              >
+                <HelpCircle size={17} />
+                <span>Assistance</span>
+              </button>
+
+              <div className="divider" />
+
+              <button
+                type="button"
+                className="menu-item danger"
+                role="menuitem"
+                onClick={async () => {
+                  setShowMainMenu(false);
+                  if (window.confirm('Veux-tu vraiment te déconnecter de Zolo Boutik ?')) {
+                    await auth.signOut();
+                    setActiveTab('sell');
+                    notify('Déconnecté.');
+                  }
+                }}
+              >
+                <LogOut size={17} />
+                <span>Déconnexion</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Contenu principal */}
         <main className="main-content">
@@ -466,9 +635,8 @@ export function App() {
             />
           )}
 
-          {activeTab === 'admin' && auth.isAdmin && (
+          {activeTab === 'dashboard' && (
             <AdminTab
-              currentUserId={auth.user?.id ?? null}
               activeShop={auth.activeShop}
               members={auth.members}
               currentUserRole={auth.currentUserRole}
@@ -477,14 +645,52 @@ export function App() {
               summaryRows={summaryRows}
               history={data.history}
               settings={data.settings}
-              onUpdateSettings={(patch) => {
-                store.updateSettings(patch);
-              }}
-              onUpdateMemberRole={auth.updateMemberRole}
-              onRemoveMember={auth.removeMember}
-              onRegenerateInviteCode={auth.regenerateInviteCode}
-              onRefreshMembers={auth.refreshMembers}
+              onBack={() => setActiveTab('sell')}
               onGoToStock={() => setActiveTab('stock')}
+              onGoToEmployees={() => setActiveTab('settings')}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'subscription' && (
+            <SubscriptionPage
+              activeShop={auth.activeShop}
+              isSaasAdmin={auth.isSaasAdmin}
+              onBack={() => setActiveTab('sell')}
+              onOpenSaasAdmin={() => setShowSaasConsole(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'account' && (
+            <AccountPage
+              user={auth.user}
+              shops={auth.shops}
+              activeShop={auth.activeShop}
+              currentUserRole={auth.currentUserRole}
+              settings={data.settings}
+              syncStatus={syncStatus}
+              onBack={() => setActiveTab('sell')}
+              onSelectShop={auth.selectShop}
+              onUpdateSellerName={(name) => {
+                store.updateSettings({ sellerName: name });
+                auth.setDisplayName(name);
+              }}
+              onGoToSecurity={() => setActiveTab('settings')}
+              onSignOut={async () => {
+                await auth.signOut();
+                setActiveTab('sell');
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'support' && (
+            <SupportPage
+              activeShop={auth.activeShop}
+              userEmail={auth.user.email}
+              syncStatus={syncStatus}
+              onBack={() => setActiveTab('sell')}
               onNotify={notify}
             />
           )}
@@ -506,7 +712,12 @@ export function App() {
               onSelectShop={auth.selectShop}
               onCreateShop={auth.createShop}
               onJoinShop={auth.joinShop}
-              onOpenAdmin={auth.isAdmin ? () => setActiveTab('admin') : undefined}
+              onUpdateMemberRole={auth.updateMemberRole}
+              onRemoveMember={auth.removeMember}
+              onRegenerateInviteCode={auth.regenerateInviteCode}
+              onRefreshMembers={auth.refreshMembers}
+              onUpdatePassword={auth.updatePassword}
+              onOpenDashboard={() => setActiveTab('dashboard')}
               onOpenSaasAdmin={() => setShowSaasConsole(true)}
               onUpdateSettings={(patch) => {
                 store.updateSettings(patch);
@@ -590,11 +801,8 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation inférieure mobile (5 ou 6 onglets avec Admin) */}
-        <nav
-          className={`bottom-nav ${auth.isAdmin ? 'bottom-nav-6' : ''}`}
-          aria-label="Navigation principale"
-        >
+        {/* Navigation inférieure mobile (5 onglets fixes) */}
+        <nav className="bottom-nav" aria-label="Navigation principale">
           <button
             type="button"
             className={`nav-item ${activeTab === 'sell' ? 'active' : ''}`}
@@ -635,17 +843,6 @@ export function App() {
             <History size={20} />
             <span>Historique</span>
           </button>
-
-          {auth.isAdmin && (
-            <button
-              type="button"
-              className={`nav-item ${activeTab === 'admin' ? 'active' : ''}`}
-              onClick={() => setActiveTab('admin')}
-            >
-              <ShieldCheck size={20} />
-              <span>Admin</span>
-            </button>
-          )}
 
           <button
             type="button"

@@ -1,18 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
-  Crown,
   Download,
-  KeyRound,
-  Lock,
   Package,
-  RefreshCw,
   ShieldCheck,
   TrendingUp,
-  Unlock,
   UserCheck,
-  UserMinus,
   Users,
 } from 'lucide-react';
 import type {
@@ -37,7 +32,6 @@ import { computeDayTotals, computeSoldByProductId } from '../utils/summary';
 type PeriodFilter = 'today' | '7d' | '30d' | 'all';
 
 interface AdminTabProps {
-  currentUserId: string | null;
   activeShop: ShopInfo | null;
   members: ShopMemberInfo[];
   currentUserRole: ShopMemberRole;
@@ -46,16 +40,9 @@ interface AdminTabProps {
   summaryRows: ProductSummaryRow[];
   history: ClosedDayRecord[];
   settings: ShopSettings;
-  onUpdateSettings: (patch: Partial<ShopSettings>) => void;
-  onUpdateMemberRole: (
-    shopId: string,
-    userId: string,
-    role: ShopMemberRole,
-  ) => Promise<{ error: string | null }>;
-  onRemoveMember: (shopId: string, userId: string) => Promise<{ error: string | null }>;
-  onRegenerateInviteCode: (shopId: string) => Promise<{ code: string | null; error: string | null }>;
-  onRefreshMembers: () => void;
+  onBack?: () => void;
   onGoToStock: () => void;
+  onGoToEmployees?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -69,7 +56,6 @@ function daysAgoKey(days: number): string {
 }
 
 export const AdminTab: React.FC<AdminTabProps> = ({
-  currentUserId,
   activeShop,
   members,
   currentUserRole,
@@ -78,28 +64,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   summaryRows,
   history,
   settings,
-  onUpdateSettings,
-  onUpdateMemberRole,
-  onRemoveMember,
-  onRegenerateInviteCode,
-  onRefreshMembers,
+  onBack,
   onGoToStock,
+  onGoToEmployees,
   onNotify,
 }) => {
   const currency = normalizeCurrency(settings.currency);
   const otherCurrency = getOtherCurrency(currency);
 
-  const hasPin = Boolean(settings.adminPin && settings.adminPin.trim().length >= 4);
-  const [unlocked, setUnlocked] = useState<boolean>(() => !hasPin);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState<string | null>(null);
-
-  const [showPinConfig, setShowPinConfig] = useState(false);
-  const [newPinInput, setNewPinInput] = useState('');
-
   const [period, setPeriod] = useState<PeriodFilter>('7d');
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [teamError, setTeamError] = useState<string | null>(null);
 
   const todayTotals = useMemo(
     () => computeDayTotals(currentDay, summaryRows),
@@ -286,58 +259,22 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     onNotify('Rapport CSV (HTG & $HT) téléchargé !');
   };
 
-  // Déverrouillage PIN si activé
-  if (hasPin && !unlocked) {
-    return (
-      <div className="card stack-sm admin-lock-card">
-        <div className="admin-lock-icon">
-          <Lock size={24} />
-        </div>
-        <h2 className="section-title" style={{ textAlign: 'center' }}>
-          Espace Admin / Patron verrouillé
-        </h2>
-        <p className="muted small" style={{ textAlign: 'center', margin: 0 }}>
-          Entre le code PIN Patron à 4 chiffres pour accéder aux statistiques et à la gestion de
-          l'équipe.
-        </p>
-
-        {pinError && <div className="alert-box danger">{pinError}</div>}
-
-        <form
-          className="stack-xs"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (pinInput.trim() === settings.adminPin?.trim()) {
-              setUnlocked(true);
-              setPinInput('');
-              setPinError(null);
-            } else {
-              setPinError('Code PIN incorrect.');
-            }
-          }}
-        >
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={6}
-            className="input input-lg admin-pin-input"
-            placeholder="••••"
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            autoFocus
-            required
-          />
-          <button type="submit" className="btn btn-primary btn-full btn-lg">
-            <Unlock size={16} /> Déverrouiller Admin
-          </button>
-        </form>
-      </div>
-    );
-  }
-
   return (
     <div className="stack-md">
-      {/* En-tête Admin & sélecteur de période */}
+      {onBack && (
+        <div className="row-between">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+            <ArrowLeft size={16} /> Retour
+          </button>
+          {onGoToEmployees && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToEmployees}>
+              <Users size={14} /> Équipe ({members.length})
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* En-tête Tableau de bord & sélecteur de période */}
       <div className="admin-hero-card">
         <div className="row-between">
           <div className="row-gap-xs">
@@ -345,25 +282,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               <ShieldCheck size={18} />
             </span>
             <div>
-              <div className="admin-hero-title">Tableau de bord Admin</div>
+              <div className="admin-hero-title">Tableau de bord</div>
               <div className="admin-hero-sub">
                 {activeShop?.name || settings.shopName} •{' '}
-                {currentUserRole === 'owner' ? 'Propriétaire' : 'Administrateur'}
+                {currentUserRole === 'owner'
+                  ? 'Propriétaire'
+                  : currentUserRole === 'admin'
+                    ? 'Admin'
+                    : 'Membre'}
               </div>
             </div>
           </div>
 
           <div className="row-gap-xs">
-            {hasPin && (
-              <button
-                type="button"
-                className="btn-admin-pill"
-                onClick={() => setUnlocked(false)}
-                title="Verrouiller l'espace Admin"
-              >
-                <Lock size={13} /> Verrouiller
-              </button>
-            )}
             <button
               type="button"
               className="btn-admin-pill"
@@ -601,229 +532,6 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           </div>
         </div>
       )}
-
-      {/* Gestion de l'équipe & Code boutique */}
-      <div className="card stack-sm">
-        <div className="row-between">
-          <h2 className="section-title row-gap-xs">
-            <Users size={17} className="text-primary" />
-            <span>Gestion de l'équipe ({members.length})</span>
-          </h2>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => {
-              onRefreshMembers();
-              onNotify('Liste des membres actualisée.');
-            }}
-            title="Actualiser les membres"
-          >
-            <RefreshCw size={15} />
-          </button>
-        </div>
-
-        {teamError && <div className="alert-box danger">{teamError}</div>}
-
-        {activeShop && (
-          <div className="sub-card row-between">
-            <div>
-              <span className="tiny muted">Code d'accès boutique</span>
-              <div className="invite-code-value" style={{ fontSize: 17 }}>
-                {activeShop.inviteCode}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={busyAction === 'regen'}
-              onClick={async () => {
-                if (
-                  !window.confirm(
-                    "Générer un nouveau code boutique ? L'ancien code ne fonctionnera plus pour les nouvelles connexions.",
-                  )
-                ) {
-                  return;
-                }
-                setTeamError(null);
-                setBusyAction('regen');
-                const res = await onRegenerateInviteCode(activeShop.id);
-                setBusyAction(null);
-                if (res.error) setTeamError(res.error);
-                else if (res.code) onNotify(`Nouveau code généré : ${res.code}`);
-              }}
-            >
-              <KeyRound size={14} />{' '}
-              {busyAction === 'regen' ? 'En cours…' : 'Changer le code'}
-            </button>
-          </div>
-        )}
-
-        <div className="stack-xs">
-          {members.length === 0 ? (
-            <p className="muted small" style={{ margin: 0 }}>
-              Aucun membre chargé. Vérifie ta connexion internet pour synchroniser l'équipe.
-            </p>
-          ) : (
-            members.map((m) => {
-              const isSelf = m.userId === currentUserId;
-              const isOwner = m.role === 'owner';
-              const isMemberAdmin = m.role === 'admin';
-              const canModify = Boolean(activeShop) && !isSelf && !isOwner;
-
-              return (
-                <div key={m.userId} className="admin-member-row">
-                  <div className="flex-1" style={{ minWidth: 0 }}>
-                    <div className="row-gap-xs">
-                      <strong className="small">{m.displayName}</strong>
-                      {isSelf && <span className="tiny muted">(Toi)</span>}
-                    </div>
-                    <div className="row-gap-xs" style={{ marginTop: 3 }}>
-                      <span
-                        className={`role-badge ${
-                          isOwner ? 'owner' : isMemberAdmin ? 'admin' : 'member'
-                        }`}
-                      >
-                        {isOwner && <Crown size={11} />}
-                        {isOwner ? 'Propriétaire' : isMemberAdmin ? 'Admin' : 'Vendeuse'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {canModify && activeShop && (
-                    <div className="row-gap-xs">
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        disabled={busyAction === m.userId}
-                        onClick={async () => {
-                          setTeamError(null);
-                          setBusyAction(m.userId);
-                          const nextRole: ShopMemberRole = isMemberAdmin ? 'member' : 'admin';
-                          const res = await onUpdateMemberRole(
-                            activeShop.id,
-                            m.userId,
-                            nextRole,
-                          );
-                          setBusyAction(null);
-                          if (res.error) setTeamError(res.error);
-                          else
-                            onNotify(
-                              `${m.displayName} est maintenant ${
-                                nextRole === 'admin' ? 'Admin' : 'Vendeuse'
-                              }.`,
-                            );
-                        }}
-                      >
-                        {isMemberAdmin ? 'Rétrograder' : 'Nommer Admin'}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        disabled={busyAction === m.userId}
-                        title={`Retirer ${m.displayName}`}
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              `Retirer ${m.displayName} de la boutique ${activeShop.name} ?`,
-                            )
-                          ) {
-                            return;
-                          }
-                          setTeamError(null);
-                          setBusyAction(m.userId);
-                          const res = await onRemoveMember(activeShop.id, m.userId);
-                          setBusyAction(null);
-                          if (res.error) setTeamError(res.error);
-                          else onNotify(`${m.displayName} retiré de la boutique.`);
-                        }}
-                      >
-                        <UserMinus size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Sécurité Code PIN Admin */}
-      <div className="card stack-sm">
-        <div className="row-between">
-          <div>
-            <h2 className="section-title row-gap-xs">
-              <Lock size={16} className="text-primary" />
-              <span>Code PIN Patron (cet appareil)</span>
-            </h2>
-            <span className="tiny muted">
-              {hasPin
-                ? 'Actif — verrouille l’onglet Admin sur ce téléphone.'
-                : 'Désactivé — protège l’accès Admin avec un code à 4 chiffres.'}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setNewPinInput('');
-              setShowPinConfig((v) => !v);
-            }}
-          >
-            {hasPin ? 'Modifier / Retirer' : 'Activer PIN'}
-          </button>
-        </div>
-
-        {showPinConfig && (
-          <form
-            className="sub-card stack-xs"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const clean = newPinInput.trim();
-              if (clean.length < 4) return;
-              onUpdateSettings({ adminPin: clean });
-              setShowPinConfig(false);
-              setNewPinInput('');
-              onNotify('Code PIN Admin enregistré !');
-            }}
-          >
-            <label className="field-label" htmlFor="admin-new-pin">
-              Nouveau code PIN (4 à 6 chiffres)
-            </label>
-            <div className="row-gap-xs">
-              <input
-                id="admin-new-pin"
-                type="password"
-                inputMode="numeric"
-                minLength={4}
-                maxLength={6}
-                className="input input-sm flex-1"
-                placeholder="Ex: 1234"
-                value={newPinInput}
-                onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
-                required
-              />
-              <button type="submit" className="btn btn-primary btn-sm">
-                Enregistrer
-              </button>
-              {hasPin && (
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  onClick={() => {
-                    onUpdateSettings({ adminPin: '' });
-                    setShowPinConfig(false);
-                    onNotify('Code PIN Admin désactivé.');
-                  }}
-                >
-                  Retirer
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-      </div>
     </div>
   );
 };

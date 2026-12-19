@@ -30,6 +30,7 @@ interface ShopAuthModalProps {
     password: string,
     name: string,
   ) => Promise<{ error: string | null; needsEmailConfirm?: boolean }>;
+  onRequestPasswordReset: (email: string) => Promise<{ error: string | null }>;
   onSignOut: () => Promise<void>;
   onCreateShop: (
     shopName: string,
@@ -54,6 +55,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   displayName,
   onSignIn,
   onSignUp,
+  onRequestPasswordReset,
   onSignOut,
   onCreateShop,
   onJoinShop,
@@ -252,9 +254,37 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="field-label" htmlFor="auth-pass">
-                    Mot de passe
-                  </label>
+                  <div className="row-between">
+                    <label className="field-label" htmlFor="auth-pass">
+                      Mot de passe
+                    </label>
+                    {authTab === 'login' && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '0 2px', fontSize: 12, marginBottom: 4 }}
+                        disabled={busy}
+                        onClick={async () => {
+                          setErrorMsg(null);
+                          setInfoMsg(null);
+                          if (!email.trim()) {
+                            setErrorMsg("Entre d'abord ton adresse email ci-dessus.");
+                            return;
+                          }
+                          setBusy(true);
+                          const res = await onRequestPasswordReset(email);
+                          setBusy(false);
+                          if (res.error) setErrorMsg(res.error);
+                          else
+                            setInfoMsg(
+                              'Email de réinitialisation envoyé ! Vérifie ta boîte mail (et les spams) puis clique sur le lien.',
+                            );
+                        }}
+                      >
+                        Mot de passe oublié ?
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="auth-pass"
                     type="password"

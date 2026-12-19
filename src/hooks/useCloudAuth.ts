@@ -121,6 +121,10 @@ export function useCloudAuth() {
   const [isSaasAdmin, setIsSaasAdmin] = useState<boolean>(
     () => localStorage.getItem(CACHED_SAAS_ADMIN_KEY) === '1',
   );
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash.includes('type=recovery');
+  });
 
   const checkSaasAdmin = useCallback(async (currentUser: AuthUserSummary | null) => {
     if (!currentUser) {
@@ -283,6 +287,10 @@ export function useCloudAuth() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
+
       if (event === 'SIGNED_OUT') {
         setUser(null);
         setShops([]);
@@ -371,6 +379,7 @@ export function useCloudAuth() {
         email: email.trim(),
         password,
         options: {
+          emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
           data: { display_name: cleanName },
         },
       });
@@ -383,12 +392,32 @@ export function useCloudAuth() {
         };
         setUser(summary);
         saveCachedUser(summary);
-        await loadShopsForUser(summary);
+        await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
       }
       return { error: null, needsEmailConfirm };
     },
-    [loadShopsForUser, setDisplayName],
+    [loadShopsForUser, setDisplayName, checkSaasAdmin],
   );
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    if (!supabase) return { error: 'Supabase non configuré.' };
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+    });
+    if (error) return { error: error.message };
+    return { error: null };
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    if (!supabase) return { error: 'Supabase non configuré.' };
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) return { error: error.message };
+    setPasswordRecoveryMode(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    return { error: null };
+  }, []);
 
   const signOut = useCallback(async () => {
     // Nettoyer d'abord l'état local pour déconnexion immédiate même hors-ligne
@@ -630,6 +659,10 @@ export function useCloudAuth() {
     signIn,
     signUp,
     signOut,
+    passwordRecoveryMode,
+    requestPasswordReset,
+    updatePassword,
+    cancelPasswordRecovery: () => setPasswordRecoveryMode(false),
     createShop,
     joinShop,
     updateShopName,
