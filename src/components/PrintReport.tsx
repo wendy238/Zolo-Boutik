@@ -2,9 +2,7 @@ import React from 'react';
 import type { CurrentDayState, ProductSummaryRow, ShopSettings } from '../types';
 import {
   formatDateFr,
-  formatDualMoney,
   formatMoney,
-  getOtherCurrency,
   normalizeCurrency,
 } from '../utils/format';
 import { computeDayTotals, sortSummaryRows } from '../utils/summary';
@@ -21,7 +19,6 @@ export const PrintReport: React.FC<PrintReportProps> = ({
   settings,
 }) => {
   const currency = normalizeCurrency(settings.currency);
-  const otherCurrency = getOtherCurrency(currency);
   const sorted = sortSummaryRows(summaryRows, 'alpha');
   const totals = computeDayTotals(currentDay, summaryRows);
 
@@ -40,9 +37,6 @@ export const PrintReport: React.FC<PrintReportProps> = ({
         <div className="print-total-box">
           <span>TOTAL VENTES</span>
           <strong>{formatMoney(totals.totalSales, currency)}</strong>
-          <span style={{ fontSize: 11 }}>
-            = {formatMoney(totals.totalSales, otherCurrency)}
-          </span>
         </div>
       </div>
 
@@ -80,7 +74,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
               <strong>{totals.totalItems}</strong>
             </td>
             <td className="num">
-              <strong>{formatDualMoney(totals.totalSales, currency)}</strong>
+              <strong>{formatMoney(totals.totalSales, currency)}</strong>
             </td>
             <td />
           </tr>
@@ -96,19 +90,19 @@ export const PrintReport: React.FC<PrintReportProps> = ({
             <p>- Sorties / Dépenses : {formatMoney(totals.totalExpenses, currency)}</p>
           )}
           <p>
-            <strong>= Attendu en caisse : {formatDualMoney(totals.expectedCash, currency)}</strong>
+            <strong>= Attendu en caisse : {formatMoney(totals.expectedCash, currency)}</strong>
           </p>
           {currentDay.countedCash !== null && (
             <>
-              <p>Argent compté : {formatDualMoney(currentDay.countedCash, currency)}</p>
+              <p>Argent compté : {formatMoney(currentDay.countedCash, currency)}</p>
               <p>
                 <strong>
                   Écart :{' '}
                   {Math.abs(totals.cashDifference || 0) < 0.01
                     ? `Exact (0 ${currency})`
                     : totals.cashDifference! < 0
-                      ? `Manquant ${formatDualMoney(Math.abs(totals.cashDifference!), currency)}`
-                      : `Surplus +${formatDualMoney(totals.cashDifference!, currency)}`}
+                      ? `Manquant ${formatMoney(Math.abs(totals.cashDifference!), currency)}`
+                      : `Surplus +${formatMoney(totals.cashDifference!, currency)}`}
                 </strong>
               </p>
             </>

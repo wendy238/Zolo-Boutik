@@ -27,7 +27,6 @@ import {
   convertFromHTG,
   formatDateFr,
   formatMoney,
-  getOtherCurrency,
   normalizeCurrency,
 } from '../utils/format';
 import { computeDayTotals, computeSoldByProductId } from '../utils/summary';
@@ -79,7 +78,6 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   onNotify,
 }) => {
   const currency = normalizeCurrency(settings.currency);
-  const otherCurrency = getOtherCurrency(currency);
 
   const [period, setPeriod] = useState<PeriodFilter>('7d');
 
@@ -343,7 +341,6 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           <strong className="stat-value text-primary">
             {formatMoney(kpis.totalRevenue, currency)}
           </strong>
-          <span className="muted tiny">= {formatMoney(kpis.totalRevenue, otherCurrency)}</span>
         </div>
 
         <div className="stat-card">
@@ -359,7 +356,6 @@ export const AdminTab: React.FC<AdminTabProps> = ({
           <strong className="stat-value text-danger">
             {formatMoney(kpis.totalExpenses, currency)}
           </strong>
-          <span className="muted tiny">= {formatMoney(kpis.totalExpenses, otherCurrency)}</span>
         </div>
 
         <div className="stat-card">
@@ -379,11 +375,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 ? `0 ${currency}`
                 : `${kpis.totalDiff > 0 ? '+' : ''}${formatMoney(kpis.totalDiff, currency)}`}
           </strong>
-          <span className="muted tiny">
-            {kpis.hasDiffData
-              ? `= ${formatMoney(kpis.totalDiff, otherCurrency)}`
-              : 'Aucune caisse comptée'}
-          </span>
+          {!kpis.hasDiffData && (
+            <span className="muted tiny">Aucune caisse comptée</span>
+          )}
         </div>
       </div>
 
@@ -461,10 +455,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   <div className="row-between small">
                     <strong>{s.seller}</strong>
                     <span>
-                      <strong>{formatMoney(s.totalAmount, currency)}</strong>{' '}
-                      <span className="muted tiny">
-                        ({formatMoney(s.totalAmount, otherCurrency)})
-                      </span>
+                      <strong>{formatMoney(s.totalAmount, currency)}</strong>
                     </span>
                   </div>
                   <div className="admin-bar-track">
@@ -508,7 +499,6 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <strong className="small">{formatMoney(item.amount, currency)}</strong>
-                  <div className="tiny muted">{formatMoney(item.amount, otherCurrency)}</div>
                 </div>
               </div>
             ))}
@@ -562,7 +552,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   <strong className="small">{formatDateFr(rec.dateKey)}</strong>
                   <div className="tiny muted">
                     {rec.sellerName ? `Par ${rec.sellerName} • ` : ''}
-                    {formatMoney(rec.totalSales, currency)} ({formatMoney(rec.totalSales, otherCurrency)})
+                    {formatMoney(rec.totalSales, currency)}
                   </div>
                 </div>
                 <span

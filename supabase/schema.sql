@@ -6,12 +6,12 @@
 create extension if not exists pgcrypto;
 
 -- 1. Boutiques (chaque magasin a son propre espace isolé)
--- currency supporte 'HTG' (Gourdes) et '$HT' (Dollars haïtiens, 1 $HT = 5 HTG)
+-- currency supporte '$HT' (Dollars haïtiens, par défaut) et 'HTG' (Gourdes), 1 $HT = 5 HTG
 create table if not exists public.shops (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   invite_code text unique not null,
-  currency text not null default 'HTG',
+  currency text not null default '$HT',
   plan text not null default 'free',
   status text not null default 'active',
   admin_note text not null default '',
@@ -288,10 +288,10 @@ create policy "saas_admins_select_self" on public.saas_admins
     lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   );
 
--- Policies : shops
+-- Policies : shops (membre OU créateur de la boutique)
 drop policy if exists "members_select_shops" on public.shops;
 create policy "members_select_shops" on public.shops
-  for select using (public.is_shop_member(id));
+  for select using (public.is_shop_member(id) or created_by = auth.uid());
 
 drop policy if exists "members_update_shops" on public.shops;
 create policy "members_update_shops" on public.shops
@@ -416,6 +416,7 @@ begin
   insert into public.shops (
     name,
     invite_code,
+    currency,
     created_by,
     subscription_status,
     trial_started_at,
@@ -424,6 +425,7 @@ begin
   values (
     trim(p_name),
     v_code,
+    '$HT',
     v_user_id,
     'trial',
     now(),
@@ -459,6 +461,26 @@ begin
 
   return v_shop;
 end;
+$$;
+
+-- Récupère toutes les boutiques auxquelles l'utilisateur connecté est rattaché (propriétaire ou employé)
+create or replace function public.get_my_shops()
+returns setof public.shops
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select s.*
+  from public.shops s
+  where s.created_by = auth.uid()
+     or exists (
+       select 1
+       from public.shop_members sm
+       where sm.shop_id = s.id
+         and sm.user_id = auth.uid()
+     )
+  order by s.created_at asc;
 $$;
 
 -- Synchronise automatiquement l'état d'expiration et génère les rappels J-3 / expiration

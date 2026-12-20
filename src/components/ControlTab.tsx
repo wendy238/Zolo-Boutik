@@ -26,9 +26,7 @@ import type {
 import {
   CATEGORY_MAP,
   formatDateFr,
-  formatDualMoney,
   formatMoney,
-  getOtherCurrency,
   normalizeCurrency,
 } from '../utils/format';
 import {
@@ -88,7 +86,6 @@ export const ControlTab: React.FC<ControlTabProps> = ({
   const [carryOverStock, setCarryOverStock] = useState(true);
 
   const currency = normalizeCurrency(settings.currency);
-  const otherCurrency = getOtherCurrency(currency);
 
   const sortedRows = useMemo(
     () => sortSummaryRows(summaryRows, sortMode),
@@ -177,9 +174,6 @@ export const ControlTab: React.FC<ControlTabProps> = ({
           <div>
             <span className="hero-label">Total des ventes du jour</span>
             <div className="hero-amount">{formatMoney(totals.totalSales, currency)}</div>
-            <div className="hero-sub-amount">
-              = {formatMoney(totals.totalSales, otherCurrency)} • 1 $HT = 5 HTG
-            </div>
           </div>
           <input
             type="date"
@@ -299,7 +293,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
 
             <div className="summary-footer-row">
               <span>TOTAL ({totals.totalItems} articles)</span>
-              <strong>{formatDualMoney(totals.totalSales, currency)}</strong>
+              <strong>{formatMoney(totals.totalSales, currency)}</strong>
             </div>
           </div>
         )}
@@ -397,9 +391,6 @@ export const ControlTab: React.FC<ControlTabProps> = ({
           <span>= Attendu en caisse</span>
           <div className="cash-expected-values">
             <strong>{formatMoney(totals.expectedCash, currency)}</strong>
-            <span className="tiny muted">
-              = {formatMoney(totals.expectedCash, otherCurrency)}
-            </span>
           </div>
         </div>
 
@@ -488,7 +479,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               >
                 Remettre à 0
               </button>
-              <strong>Total billets : {formatDualMoney(billsTotal, currency)}</strong>
+              <strong>Total billets : {formatMoney(billsTotal, currency)}</strong>
             </div>
           </div>
         )}
@@ -517,7 +508,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
                 <AlertTriangle size={20} />
                 <div>
                   <strong>
-                    Manquant de {formatDualMoney(Math.abs(totals.cashDifference), currency)}
+                    Manquant de {formatMoney(Math.abs(totals.cashDifference), currency)}
                   </strong>
                   <div className="tiny">
                     Vérifie s'il y a une dépense non notée ou une monnaie rendue en trop.
@@ -528,7 +519,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
               <>
                 <Info size={20} />
                 <div>
-                  <strong>Surplus de +{formatDualMoney(totals.cashDifference, currency)}</strong>
+                  <strong>Surplus de +{formatMoney(totals.cashDifference, currency)}</strong>
                   <div className="tiny">
                     Il y a un peu plus en caisse — peut-être une vente oubliée sur la liste ?
                   </div>
@@ -616,7 +607,7 @@ export const ControlTab: React.FC<ControlTabProps> = ({
             <div className="stack-sm">
               <p className="muted small">
                 Le bilan du <strong>{formatDateFr(currentDay.dateKey)}</strong> (
-                <strong>{formatDualMoney(totals.totalSales, currency)}</strong>, {totals.totalItems}{' '}
+                <strong>{formatMoney(totals.totalSales, currency)}</strong>, {totals.totalItems}{' '}
                 articles) sera enregistré dans l'onglet <strong>Historique</strong>.
               </p>
 

@@ -27,7 +27,7 @@ import { supabase } from './lib/supabase';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
 import { usePwaInstall } from './hooks/usePwaInstall';
-import { formatDateFr, formatMoney, getOtherCurrency, normalizeCurrency } from './utils/format';
+import { formatDateFr, formatMoney, normalizeCurrency } from './utils/format';
 import { computeDayTotals, computeProductSummary } from './utils/summary';
 import { SellTab } from './components/SellTab';
 import { ControlTab } from './components/ControlTab';
@@ -195,7 +195,6 @@ export function App() {
   );
 
   const activeCurrency = normalizeCurrency(data.settings.currency);
-  const otherCurrency = getOtherCurrency(activeCurrency);
 
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
     if (nextCurrency === activeCurrency) return;
@@ -205,13 +204,13 @@ export function App() {
     }
     notify(
       nextCurrency === '$HT'
-        ? 'Affichage en Dollars HT ($HT) — 1 $HT = 5 HTG'
-        : 'Affichage en Gourdes (HTG) — 5 HTG = 1 $HT',
+        ? 'Devise : Dollars HT ($HT)'
+        : 'Devise : Gourdes (HTG)',
     );
   };
 
-  // Chargement initial de la session ou chargement des boutiques après connexion
-  if (auth.authLoading || (auth.user && !auth.activeShop && auth.shopsLoading)) {
+  // Chargement initial de la session ou vérification des boutiques rattachées au compte
+  if (auth.authLoading || (auth.user && !auth.activeShop && (auth.shopsLoading || !auth.shopsResolved))) {
     return (
       <div className="splash-screen">
         <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
@@ -317,8 +316,8 @@ export function App() {
     );
   }
 
-  // Utilisateur non connecté OU connecté mais sans boutique configurée -> Landing Page + Auth/Création boutique
-  const needsShopSetup = Boolean(auth.user && !auth.activeShop);
+  // Utilisateur non connecté OU connecté sans aucune boutique rattachée en base -> étape de configuration
+  const needsShopSetup = Boolean(auth.user && auth.shopsResolved && !auth.activeShop);
   if (!auth.user || needsShopSetup) {
     return (
       <>
@@ -469,9 +468,6 @@ export function App() {
               >
                 <span className="today-total-label">Aujourd'hui</span>
                 <strong>{formatMoney(dayTotals.totalSales, activeCurrency)}</strong>
-                <span className="today-total-sub">
-                  = {formatMoney(dayTotals.totalSales, otherCurrency)}
-                </span>
               </button>
 
               <button

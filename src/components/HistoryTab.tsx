@@ -10,9 +10,7 @@ import {
 import type { ClosedDayRecord, CurrencyCode } from '../types';
 import {
   formatDateFr,
-  formatDualMoney,
   formatMoney,
-  getOtherCurrency,
 } from '../utils/format';
 import { buildClosedDayWhatsAppReport } from '../utils/summary';
 
@@ -29,7 +27,6 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
   onDeleteRecord,
   onNotify,
 }) => {
-  const otherCurrency = getOtherCurrency(currency);
   const [selectedRecord, setSelectedRecord] = useState<ClosedDayRecord | null>(null);
 
   const stats = useMemo(() => {
@@ -64,7 +61,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
             {formatMoney(stats.last7, currency)}
           </strong>
           <span className="muted tiny">
-            = {formatMoney(stats.last7, otherCurrency)} • Cumul : {formatMoney(stats.totalRevenue, currency)}
+            Cumul : {formatMoney(stats.totalRevenue, currency)}
           </span>
         </div>
       </div>
@@ -119,7 +116,6 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               <div className="history-card-right">
                 <div style={{ textAlign: 'right' }}>
                   <strong>{formatMoney(rec.totalSales, currency)}</strong>
-                  <div className="tiny muted">{formatMoney(rec.totalSales, otherCurrency)}</div>
                 </div>
                 <ChevronRight size={16} className="muted" />
               </div>
@@ -136,7 +132,7 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
               <div>
                 <h3>{formatDateFr(selectedRecord.dateKey)}</h3>
                 <span className="muted tiny">
-                  Total : {formatDualMoney(selectedRecord.totalSales, currency)} •{' '}
+                  Total : {formatMoney(selectedRecord.totalSales, currency)} •{' '}
                   {selectedRecord.totalItems} articles
                 </span>
               </div>
@@ -189,12 +185,12 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 )}
                 <div className="row-between small">
                   <strong>Attendu en caisse</strong>
-                  <strong>{formatDualMoney(selectedRecord.expectedCash, currency)}</strong>
+                  <strong>{formatMoney(selectedRecord.expectedCash, currency)}</strong>
                 </div>
                 {selectedRecord.countedCash !== null && (
                   <div className="row-between small">
                     <span>Compté en caisse</span>
-                    <strong>{formatDualMoney(selectedRecord.countedCash, currency)}</strong>
+                    <strong>{formatMoney(selectedRecord.countedCash, currency)}</strong>
                   </div>
                 )}
               </div>

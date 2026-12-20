@@ -15,7 +15,6 @@ import {
   CATEGORY_MAP,
   formatMoney,
   formatTimeFr,
-  getOtherCurrency,
 } from '../utils/format';
 import { searchProducts } from '../utils/parser';
 import { computeSoldByProductId } from '../utils/summary';
@@ -54,7 +53,6 @@ export const SellTab: React.FC<SellTabProps> = ({
   onUpdateSaleQuantity,
   onAddFirstProduct,
 }) => {
-  const otherCurrency = getOtherCurrency(currency);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [showJournal, setShowJournal] = useState(false);
@@ -284,9 +282,6 @@ export const SellTab: React.FC<SellTabProps> = ({
                       <div className="product-price-wrap">
                         <span className="product-price">
                           {formatMoney(product.price, currency)}
-                        </span>
-                        <span className="product-price-alt">
-                          {formatMoney(product.price, otherCurrency)}
                         </span>
                       </div>
                       {remaining !== null && (

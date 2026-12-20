@@ -33,7 +33,6 @@ import type {
 import {
   convertFromHTG,
   formatMoney,
-  getOtherCurrency,
   getTodayKey,
 } from '../utils/format';
 
@@ -84,7 +83,6 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
 }) => {
   const [tab, setTab] = useState<SaasTab>('overview');
   const [currency, setCurrency] = useState<CurrencyCode>(initialCurrency);
-  const otherCurrency = getOtherCurrency(currency);
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -546,9 +544,6 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                       <strong className="stat-value text-primary">
                         {formatMoney(dashboard.stats.monthly_revenue_htg ?? 0, currency)}
                       </strong>
-                      <span className="muted tiny">
-                        = {formatMoney(dashboard.stats.monthly_revenue_htg ?? 0, otherCurrency)}
-                      </span>
                     </div>
 
                     <div className="stat-card">
@@ -556,9 +551,6 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                       <strong className="stat-value">
                         {formatMoney(dashboard.stats.annual_revenue_htg ?? 0, currency)}
                       </strong>
-                      <span className="muted tiny">
-                        = {formatMoney(dashboard.stats.annual_revenue_htg ?? 0, otherCurrency)}
-                      </span>
                     </div>
 
                     <div className="stat-card">
@@ -977,18 +969,12 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                   <div>
                     <strong>{formatMoney(selectedShop.today_sales_htg, currency)}</strong>
                   </div>
-                  <span className="tiny muted">
-                    {formatMoney(selectedShop.today_sales_htg, otherCurrency)}
-                  </span>
                 </div>
                 <div className="sub-card">
                   <span className="tiny muted">CA clôturé ({selectedShop.closed_days_count} j)</span>
                   <div>
                     <strong>{formatMoney(selectedShop.closed_revenue_htg, currency)}</strong>
                   </div>
-                  <span className="tiny muted">
-                    {formatMoney(selectedShop.closed_revenue_htg, otherCurrency)}
-                  </span>
                 </div>
               </div>
 

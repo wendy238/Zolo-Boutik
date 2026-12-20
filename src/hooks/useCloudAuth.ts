@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   CurrencyCode,
@@ -121,6 +121,12 @@ export function useCloudAuth() {
     return !readCachedUser();
   });
   const [shopsLoading, setShopsLoading] = useState<boolean>(false);
+  const [shopsResolvedForUserId, setShopsResolvedForUserId] = useState<string | null>(() => {
+    const cachedUser = readCachedUser();
+    const cachedShops = readCachedShops();
+    return cachedUser && cachedShops.length > 0 ? cachedUser.id : null;
+  });
+  const inflightShopsRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   const [members, setMembers] = useState<ShopMemberInfo[]>(() =>
     readCachedMembers(
       localStorage.getItem(ACTIVE_SHOP_KEY) || readCachedShops()[0]?.id || null,
@@ -187,54 +193,77 @@ export function useCloudAuth() {
   const loadShopsForUser = useCallback(
     async (currentUser: AuthUserSummary | null) => {
       if (!supabase || !currentUser) return;
-      if (!navigator.onLine) return; // En mode hors-ligne, garder le cache local intact !
+      if (!navigator.onLine) {
+        setShopsResolvedForUserId(currentUser.id);
+        return; // En mode hors-ligne, garder le cache local intact !
+      }
+
+      // Dédupliquer les appels simultanés (signIn + onAuthStateChange)
+      if (inflightShopsRef.current?.userId === currentUser.id) {
+        return inflightShopsRef.current.promise;
+      }
 
       setShopsLoading(true);
-      try {
-        let rows: Record<string, unknown>[] | null = null;
+      const run = (async () => {
+        try {
+          let rows: Record<string, unknown>[] | null = null;
 
-        const fullRes = await supabase
-          .from('shops')
-          .select(
-            'id, name, invite_code, currency, created_by, plan, status, subscription_status, current_plan_id, trial_started_at, trial_ends_at, subscription_starts_at, subscription_expires_at',
-          )
-          .order('created_at', { ascending: true });
+          // 1. RPC sécurisée get_my_shops() : retourne les boutiques où l'utilisateur est membre OU créateur
+          const rpcRes = await supabase.rpc('get_my_shops');
+          if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+            rows = rpcRes.data as Record<string, unknown>[];
+          } else {
+            // 2. Fallback direct table shops (si schema.sql pas encore mis à jour)
+            const fullRes = await supabase
+              .from('shops')
+              .select(
+                'id, name, invite_code, currency, created_by, plan, status, subscription_status, current_plan_id, trial_started_at, trial_ends_at, subscription_starts_at, subscription_expires_at',
+              )
+              .order('created_at', { ascending: true });
 
-        if (!fullRes.error && fullRes.data) {
-          rows = fullRes.data as Record<string, unknown>[];
-        } else {
-          // Fallback si les nouvelles colonnes n'ont pas encore été ajoutées dans Supabase
-          const basicRes = await supabase
-            .from('shops')
-            .select('id, name, invite_code, currency, created_by')
-            .order('created_at', { ascending: true });
-          if (basicRes.error || !basicRes.data) {
-            console.error('Erreur chargement boutiques:', basicRes.error || fullRes.error);
-            return;
+            if (!fullRes.error && fullRes.data) {
+              rows = fullRes.data as Record<string, unknown>[];
+            } else {
+              const basicRes = await supabase
+                .from('shops')
+                .select('id, name, invite_code, currency, created_by')
+                .order('created_at', { ascending: true });
+              if (basicRes.error || !basicRes.data) {
+                console.error('Erreur chargement boutiques:', basicRes.error || fullRes.error);
+                return;
+              }
+              rows = basicRes.data as Record<string, unknown>[];
+            }
           }
-          rows = basicRes.data as Record<string, unknown>[];
+
+          const list: ShopInfo[] = rows.map((row) => ({
+            id: String(row.id),
+            name: String(row.name),
+            inviteCode: String(row.invite_code),
+            currency: normalizeCurrency((row.currency as string | undefined) || '$HT'),
+            createdBy: (row.created_by as string | null) ?? null,
+            plan: ((row.plan as ShopPlan) || 'free'),
+            status: ((row.status as ShopStatus) || 'active'),
+            subscriptionStatus: (row.subscription_status as SubscriptionStatus | undefined) || 'trial',
+            currentPlanId: (row.current_plan_id as string | null) ?? null,
+            trialStartedAt: (row.trial_started_at as string | null) ?? null,
+            trialEndsAt: (row.trial_ends_at as string | null) ?? null,
+            subscriptionStartsAt: (row.subscription_starts_at as string | null) ?? null,
+            subscriptionExpiresAt: (row.subscription_expires_at as string | null) ?? null,
+          }));
+
+          persistShops(list);
+        } finally {
+          setShopsResolvedForUserId(currentUser.id);
+          setShopsLoading(false);
+          if (inflightShopsRef.current?.userId === currentUser.id) {
+            inflightShopsRef.current = null;
+          }
         }
+      })();
 
-        const list: ShopInfo[] = rows.map((row) => ({
-          id: String(row.id),
-          name: String(row.name),
-          inviteCode: String(row.invite_code),
-          currency: normalizeCurrency(row.currency as string | undefined),
-          createdBy: (row.created_by as string | null) ?? null,
-          plan: ((row.plan as ShopPlan) || 'free'),
-          status: ((row.status as ShopStatus) || 'active'),
-          subscriptionStatus: (row.subscription_status as SubscriptionStatus | undefined) || 'trial',
-          currentPlanId: (row.current_plan_id as string | null) ?? null,
-          trialStartedAt: (row.trial_started_at as string | null) ?? null,
-          trialEndsAt: (row.trial_ends_at as string | null) ?? null,
-          subscriptionStartsAt: (row.subscription_starts_at as string | null) ?? null,
-          subscriptionExpiresAt: (row.subscription_expires_at as string | null) ?? null,
-        }));
-
-        persistShops(list);
-      } finally {
-        setShopsLoading(false);
-      }
+      inflightShopsRef.current = { userId: currentUser.id, promise: run };
+      return run;
     },
     [persistShops],
   );
@@ -320,6 +349,8 @@ export function useCloudAuth() {
         setActiveShopId(null);
         setMembers([]);
         setIsSaasAdmin(false);
+        setShopsResolvedForUserId(null);
+        inflightShopsRef.current = null;
         saveCachedUser(null);
         localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
         localStorage.removeItem(CACHED_SHOPS_KEY);
@@ -332,9 +363,7 @@ export function useCloudAuth() {
           id: session.user.id,
           email: session.user.email || '',
         };
-        if (readCachedShops().length === 0) {
-          setShopsLoading(true);
-        }
+        setShopsLoading(true);
         setUser(summary);
         saveCachedUser(summary);
         await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
@@ -559,6 +588,8 @@ export function useCloudAuth() {
     setActiveShopId(null);
     setMembers([]);
     setIsSaasAdmin(false);
+    setShopsResolvedForUserId(null);
+    inflightShopsRef.current = null;
     saveCachedUser(null);
     localStorage.removeItem(CACHED_SAAS_ADMIN_KEY);
     localStorage.removeItem(CACHED_SHOPS_KEY);
@@ -594,7 +625,7 @@ export function useCloudAuth() {
         id: row.id,
         name: row.name,
         inviteCode: row.invite_code,
-        currency: normalizeCurrency(row.currency),
+        currency: normalizeCurrency(row.currency || '$HT'),
         createdBy: row.created_by ?? user.id,
       };
 
@@ -639,7 +670,7 @@ export function useCloudAuth() {
         id: row.id,
         name: row.name,
         inviteCode: row.invite_code,
-        currency: normalizeCurrency(row.currency),
+        currency: normalizeCurrency(row.currency || '$HT'),
         createdBy: row.created_by ?? null,
       };
 
@@ -852,11 +883,14 @@ export function useCloudAuth() {
     };
   })();
 
+  const shopsResolved = Boolean(user && shopsResolvedForUserId === user.id);
+
   return {
     isSupabaseConfigured,
     user,
     authLoading,
     shopsLoading,
+    shopsResolved,
     shops,
     activeShop,
     members,

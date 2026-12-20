@@ -11,7 +11,6 @@ import type {
 } from '../types';
 import {
   formatDateFr,
-  formatDualMoney,
   formatMoney,
   normalizeCurrency,
   normalizeText,
@@ -190,7 +189,7 @@ export function buildWhatsAppReport(params: {
   }
 
   lines.push('');
-  lines.push(`*TOTAL VENTES : ${formatDualMoney(totalSales, currency)}*`);
+  lines.push(`*TOTAL VENTES : ${formatMoney(totalSales, currency)}*`);
   lines.push('');
   lines.push('*CONTRÔLE DE CAISSE*');
   lines.push(`- Fond de caisse : ${formatMoney(openingCash, currency)}`);
@@ -203,16 +202,16 @@ export function buildWhatsAppReport(params: {
     }
   }
 
-  lines.push(`- Attendu en caisse : *${formatDualMoney(expectedCash, currency)}*`);
+  lines.push(`- Attendu en caisse : *${formatMoney(expectedCash, currency)}*`);
 
   if (countedCash !== null && diff !== null) {
-    lines.push(`- Argent compté : *${formatDualMoney(countedCash, currency)}*`);
+    lines.push(`- Argent compté : *${formatMoney(countedCash, currency)}*`);
     if (Math.abs(diff) < 0.01) {
       lines.push(`Statut : *Caisse exacte (0 ${currency} d'écart)*`);
     } else if (diff < 0) {
-      lines.push(`Statut : *Manquant de ${formatDualMoney(Math.abs(diff), currency)}*`);
+      lines.push(`Statut : *Manquant de ${formatMoney(Math.abs(diff), currency)}*`);
     } else {
-      lines.push(`Statut : *Surplus de +${formatDualMoney(diff, currency)}*`);
+      lines.push(`Statut : *Surplus de +${formatMoney(diff, currency)}*`);
     }
   }
 

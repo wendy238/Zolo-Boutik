@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CategoryId, CurrencyCode, Product, SaleEntry } from '../types';
-import { CATEGORIES, CATEGORY_MAP, formatMoney, getOtherCurrency } from '../utils/format';
+import { CATEGORIES, CATEGORY_MAP, formatMoney } from '../utils/format';
 import { searchProducts } from '../utils/parser';
 import { computeSoldByProductId } from '../utils/summary';
 import { CategoryIcon } from './CategoryIcon';
@@ -55,7 +55,6 @@ export const StockTab: React.FC<StockTabProps> = ({
   openAddSignal = 0,
   onNotify,
 }) => {
-  const otherCurrency = getOtherCurrency(currency);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'low'>('all');
 
@@ -270,7 +269,6 @@ export const StockTab: React.FC<StockTabProps> = ({
                         <strong className="text-primary">
                           {formatMoney(product.price, currency)}
                         </strong>
-                        <span> ({formatMoney(product.price, otherCurrency)})</span>
                         {product.aliases.length > 0 && (
                           <span> • Mots-clés: {product.aliases.slice(0, 3).join(', ')}</span>
                         )}

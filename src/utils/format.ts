@@ -49,12 +49,12 @@ export const CATEGORY_MAP: Record<CategoryId, CategoryMeta> = CATEGORIES.reduce(
 );
 
 export function normalizeCurrency(value?: string | null): CurrencyCode {
-  if (!value) return 'HTG';
+  if (!value) return '$HT';
   const upper = value.trim().toUpperCase();
-  if (upper === '$HT' || upper === 'HT$' || upper === 'HTD' || upper === 'DOLLAR_HT') {
-    return '$HT';
+  if (upper === 'HTG' || upper === 'G' || upper === 'GOURDES' || upper === 'GDES') {
+    return 'HTG';
   }
-  return 'HTG';
+  return '$HT';
 }
 
 export function getOtherCurrency(currency: CurrencyCode): CurrencyCode {
@@ -87,7 +87,7 @@ export function formatNumberFr(amount: number): string {
 
 export function formatMoney(
   amountHTG: number,
-  currency: CurrencyCode = 'HTG',
+  currency: CurrencyCode = '$HT',
   showCurrency = true,
   shortUnit = false,
 ): string {
