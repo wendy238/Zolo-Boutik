@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zolo-boutik-pwa-v7';
+const CACHE_NAME = 'zolo-boutik-pwa-v8';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -61,25 +61,29 @@ self.addEventListener('fetch', (event) => {
   // Ne jamais intercepter les appels API externes (Supabase, etc.)
   if (url.origin !== self.location.origin) return;
 
-  // Navigation HTML : réseau rapide (max 3s) avec bascule instantanée sur le cache hors-ligne
+  // Navigation HTML : Stale-While-Revalidate pour ouverture instantanée (0ms) + mise à jour en arrière-plan
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 3000);
-          const networkRes = await fetch(request, { signal: controller.signal });
-          clearTimeout(timer);
-          if (networkRes && networkRes.ok) {
-            cache.put('/index.html', networkRes.clone());
-            return networkRes;
-          }
-        } catch {
-          // Hors-ligne ou réseau trop lent -> servir immédiatement le cache !
-        }
         const cached = (await cache.match('/index.html')) || (await cache.match('/'));
-        return cached || new Response('Hors-ligne', { status: 503 });
+
+        const networkUpdate = fetch(request)
+          .then((networkRes) => {
+            if (networkRes && networkRes.ok) {
+              cache.put('/index.html', networkRes.clone());
+            }
+            return networkRes;
+          })
+          .catch(() => null);
+
+        if (cached) {
+          event.waitUntil(networkUpdate);
+          return cached;
+        }
+
+        const fresh = await networkUpdate;
+        return fresh || new Response('Hors-ligne', { status: 503 });
       })(),
     );
     return;

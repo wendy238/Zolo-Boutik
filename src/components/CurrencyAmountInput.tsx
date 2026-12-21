@@ -20,6 +20,7 @@ interface CurrencyAmountInputProps {
   emptyWhenZero?: boolean;
   showEquivalent?: boolean;
   autoFocus?: boolean;
+  lockCurrency?: boolean;
 }
 
 function formatInputValue(amountHTG: number | null, currency: CurrencyCode, emptyWhenZero: boolean): string {
@@ -47,6 +48,7 @@ export const CurrencyAmountInput: React.FC<CurrencyAmountInputProps> = ({
   emptyWhenZero = false,
   showEquivalent = false,
   autoFocus = false,
+  lockCurrency = false,
 }) => {
   const [unit, setUnit] = useState<CurrencyCode>(defaultCurrency);
   const unitRef = useRef<CurrencyCode>(defaultCurrency);
@@ -118,24 +120,30 @@ export const CurrencyAmountInput: React.FC<CurrencyAmountInputProps> = ({
           required={required}
           autoFocus={autoFocus}
         />
-        <div className="unit-mini-switch" role="group" aria-label="Devise du champ">
-          <button
-            type="button"
-            className={`unit-mini-btn ${unit === 'HTG' ? 'active' : ''}`}
-            onClick={() => handleSelectUnit('HTG')}
-          >
-            HTG
-          </button>
-          <button
-            type="button"
-            className={`unit-mini-btn ${unit === '$HT' ? 'active' : ''}`}
-            onClick={() => handleSelectUnit('$HT')}
-          >
-            $HT
-          </button>
-        </div>
+        {lockCurrency ? (
+          <span className="unit-single-badge" aria-label={`Devise : ${defaultCurrency}`}>
+            {defaultCurrency}
+          </span>
+        ) : (
+          <div className="unit-mini-switch" role="group" aria-label="Devise du champ">
+            <button
+              type="button"
+              className={`unit-mini-btn ${unit === 'HTG' ? 'active' : ''}`}
+              onClick={() => handleSelectUnit('HTG')}
+            >
+              HTG
+            </button>
+            <button
+              type="button"
+              className={`unit-mini-btn ${unit === '$HT' ? 'active' : ''}`}
+              onClick={() => handleSelectUnit('$HT')}
+            >
+              $HT
+            </button>
+          </div>
+        )}
       </div>
-      {showEquivalent && hasValidAmount && valueHTG !== null && (
+      {!lockCurrency && showEquivalent && hasValidAmount && valueHTG !== null && (
         <div className="currency-equiv-hint">
           = {formatMoney(valueHTG, otherUnit)}
         </div>

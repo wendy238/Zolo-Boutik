@@ -41,6 +41,9 @@ interface SellTabProps {
   onRemoveSale: (saleId: string) => void;
   onUpdateSaleQuantity: (saleId: string, qty: number) => void;
   onAddFirstProduct: () => void;
+  canManageAllSales: boolean;
+  currentSellerName: string;
+  onNotify: (message: string) => void;
 }
 
 export const SellTab: React.FC<SellTabProps> = ({
@@ -52,7 +55,16 @@ export const SellTab: React.FC<SellTabProps> = ({
   onRemoveSale,
   onUpdateSaleQuantity,
   onAddFirstProduct,
+  canManageAllSales,
+  currentSellerName,
+  onNotify,
 }) => {
+  const canModifySale = (sale: SaleEntry) => {
+    if (canManageAllSales) return true;
+    const me = currentSellerName.trim().toLowerCase();
+    const owner = (sale.soldBy || '').trim().toLowerCase();
+    return Boolean(me && owner && me === owner);
+  };
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [showJournal, setShowJournal] = useState(false);
@@ -139,8 +151,8 @@ export const SellTab: React.FC<SellTabProps> = ({
           </div>
           <p className="empty-title">Ta boutique est prête !</p>
           <p className="muted small" style={{ maxWidth: 320, margin: 0 }}>
-            Ajoute tes propres produits avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT)
-            pour commencer à enregistrer tes ventes en 1 clic.
+            Ajoute tes propres produits avec leurs prix en {currency} pour commencer à enregistrer
+            tes ventes en 1 clic.
           </p>
           <button
             type="button"
@@ -234,9 +246,16 @@ export const SellTab: React.FC<SellTabProps> = ({
                   product.openingStock !== null
                     ? product.openingStock + product.restockedToday - soldToday
                     : null;
+                const stockControlled =
+                  product.openingStock !== null &&
+                  (product.openingStock > 0 || product.restockedToday > 0);
                 const isLow =
-                  remaining !== null && remaining <= product.lowStockThreshold && remaining > 0;
-                const isOut = remaining !== null && remaining <= 0;
+                  stockControlled &&
+                  remaining !== null &&
+                  product.lowStockThreshold > 0 &&
+                  remaining <= product.lowStockThreshold &&
+                  remaining > 0;
+                const isOut = stockControlled && remaining !== null && remaining <= 0;
 
                 return (
                   <div
@@ -327,7 +346,9 @@ export const SellTab: React.FC<SellTabProps> = ({
                 Aucune vente saisie pour le moment.
               </p>
             ) : (
-              sales.map((sale) => (
+              sales.map((sale) => {
+                const canModify = canModifySale(sale);
+                return (
                 <div key={sale.id} className="journal-row">
                     <div className="journal-info">
                       <div className="journal-name">{sale.productName}</div>
@@ -340,7 +361,13 @@ export const SellTab: React.FC<SellTabProps> = ({
                       <div className="stepper">
                         <button
                           type="button"
-                          onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity - 1)}
+                          onClick={() => {
+                            if (!canModify) {
+                              onNotify("Tu ne peux pas modifier une vente que tu n'as pas effectuée.");
+                              return;
+                            }
+                            onUpdateSaleQuantity(sale.id, sale.quantity - 1);
+                          }}
                           aria-label="Diminuer"
                         >
                           <Minus size={13} />
@@ -348,7 +375,13 @@ export const SellTab: React.FC<SellTabProps> = ({
                         <span>{sale.quantity}</span>
                         <button
                           type="button"
-                          onClick={() => onUpdateSaleQuantity(sale.id, sale.quantity + 1)}
+                          onClick={() => {
+                            if (!canModify) {
+                              onNotify("Tu ne peux pas modifier une vente que tu n'as pas effectuée.");
+                              return;
+                            }
+                            onUpdateSaleQuantity(sale.id, sale.quantity + 1);
+                          }}
                           aria-label="Augmenter"
                         >
                           <Plus size={13} />
@@ -360,14 +393,27 @@ export const SellTab: React.FC<SellTabProps> = ({
                     <button
                       type="button"
                       className="icon-btn danger"
-                      onClick={() => onRemoveSale(sale.id)}
+                      style={!canModify ? { opacity: 0.4 } : undefined}
+                      onClick={() => {
+                        if (!canModify) {
+                          onNotify("Tu ne peux pas effacer une vente que tu n'as pas effectuée.");
+                          return;
+                        }
+                        onRemoveSale(sale.id);
+                      }}
                       aria-label="Supprimer cette ligne"
+                      title={
+                        canModify
+                          ? 'Supprimer cette vente'
+                          : "Réservé à l'employé ayant saisi la vente ou à l'admin"
+                      }
                     >
                       <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -429,6 +475,7 @@ export const SellTab: React.FC<SellTabProps> = ({
                     onChangeHTG={setQtyModalPriceHTG}
                     defaultCurrency={currency}
                     min={0}
+                    lockCurrency
                   />
                 </div>
               </div>
@@ -491,6 +538,7 @@ export const SellTab: React.FC<SellTabProps> = ({
                     defaultCurrency={currency}
                     min={0}
                     required
+                    lockCurrency
                   />
                 </div>
                 <div>

@@ -62,12 +62,11 @@ export const StockTab: React.FC<StockTabProps> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showProductModal, setShowProductModal] = useState(false);
   const [name, setName] = useState('');
-  const [aliases, setAliases] = useState('');
   const [category, setCategory] = useState<CategoryId>('boissons');
   const [priceHTG, setPriceHTG] = useState<number | null>(null);
   const [trackStock, setTrackStock] = useState(true);
-  const [openingStock, setOpeningStock] = useState('20');
-  const [lowThreshold, setLowThreshold] = useState('5');
+  const [openingStock, setOpeningStock] = useState('0');
+  const [lowThreshold, setLowThreshold] = useState('0');
 
   // Modal réapprovisionnement rapide
   const [restockTarget, setRestockTarget] = useState<Product | null>(null);
@@ -75,12 +74,20 @@ export const StockTab: React.FC<StockTabProps> = ({
 
   const soldByProduct = useMemo(() => computeSoldByProductId(sales), [sales]);
 
+  const hasActiveStockControl = (p: Product) =>
+    p.openingStock !== null && (p.openingStock > 0 || p.restockedToday > 0);
+
+  const isProductAlert = (p: Product, remaining: number) => {
+    if (!hasActiveStockControl(p)) return false;
+    return remaining <= 0 || (p.lowStockThreshold > 0 && remaining <= p.lowStockThreshold);
+  };
+
   const lowStockCount = useMemo(() => {
     return products.filter((p) => {
       if (p.openingStock === null) return false;
       const sold = soldByProduct[p.id] || 0;
       const rem = p.openingStock + p.restockedToday - sold;
-      return rem <= p.lowStockThreshold;
+      return isProductAlert(p, rem);
     }).length;
   }, [products, soldByProduct]);
 
@@ -90,7 +97,8 @@ export const StockTab: React.FC<StockTabProps> = ({
       list = list.filter((p) => {
         if (p.openingStock === null) return false;
         const sold = soldByProduct[p.id] || 0;
-        return p.openingStock + p.restockedToday - sold <= p.lowStockThreshold;
+        const rem = p.openingStock + p.restockedToday - sold;
+        return isProductAlert(p, rem);
       });
     }
     return [...list].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -99,12 +107,11 @@ export const StockTab: React.FC<StockTabProps> = ({
   const openNewProduct = () => {
     setEditingProduct(null);
     setName('');
-    setAliases('');
     setCategory('boissons');
     setPriceHTG(null);
     setTrackStock(true);
-    setOpeningStock('20');
-    setLowThreshold('5');
+    setOpeningStock('0');
+    setLowThreshold('0');
     setShowProductModal(true);
   };
 
@@ -117,11 +124,10 @@ export const StockTab: React.FC<StockTabProps> = ({
   const openEditProduct = (p: Product) => {
     setEditingProduct(p);
     setName(p.name);
-    setAliases(p.aliases.join(', '));
     setCategory(p.category);
     setPriceHTG(p.price);
     setTrackStock(p.openingStock !== null);
-    setOpeningStock(p.openingStock !== null ? String(p.openingStock) : '20');
+    setOpeningStock(p.openingStock !== null ? String(p.openingStock) : '0');
     setLowThreshold(String(p.lowStockThreshold));
     setShowProductModal(true);
   };
@@ -131,17 +137,15 @@ export const StockTab: React.FC<StockTabProps> = ({
     const numPrice = priceHTG ?? -1;
     if (!name.trim() || numPrice < 0) return;
 
-    const aliasList = aliases
-      .split(',')
-      .map((a) => a.trim())
-      .filter(Boolean);
-    const parsedStock = trackStock ? Math.max(0, parseInt(openingStock, 10) || 0) : null;
-    const parsedThreshold = Math.max(0, parseInt(lowThreshold, 10) || 5);
+    const rawStock = parseInt(openingStock, 10);
+    const parsedStock = trackStock ? Math.max(0, Number.isNaN(rawStock) ? 0 : rawStock) : null;
+    const rawThreshold = parseInt(lowThreshold, 10);
+    const parsedThreshold = Math.max(0, Number.isNaN(rawThreshold) ? 0 : rawThreshold);
 
     if (editingProduct) {
       onUpdateProduct(editingProduct.id, {
         name: name.trim(),
-        aliases: aliasList,
+        aliases: editingProduct.aliases,
         category,
         price: numPrice,
         openingStock: parsedStock,
@@ -151,7 +155,7 @@ export const StockTab: React.FC<StockTabProps> = ({
     } else {
       onAddProduct({
         name: name.trim(),
-        aliases: aliasList,
+        aliases: [],
         category,
         price: numPrice,
         openingStock: parsedStock,
@@ -232,7 +236,7 @@ export const StockTab: React.FC<StockTabProps> = ({
           <p className="muted">
             {filterMode === 'low'
               ? 'Tous tes articles suivis ont encore du stock disponible.'
-              : 'Ajoute les produits de la boutique avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT).'}
+              : `Ajoute les produits de la boutique avec leurs prix en ${currency}.`}
           </p>
           {filterMode === 'all' && (
             <button type="button" className="btn btn-primary" onClick={openNewProduct}>
@@ -249,9 +253,14 @@ export const StockTab: React.FC<StockTabProps> = ({
               product.openingStock !== null
                 ? product.openingStock + product.restockedToday - sold
                 : null;
-            const isOut = remaining !== null && remaining <= 0;
+            const stockControlled = hasActiveStockControl(product);
+            const isOut = stockControlled && remaining !== null && remaining <= 0;
             const isLow =
-              remaining !== null && remaining > 0 && remaining <= product.lowStockThreshold;
+              stockControlled &&
+              remaining !== null &&
+              product.lowStockThreshold > 0 &&
+              remaining > 0 &&
+              remaining <= product.lowStockThreshold;
 
             return (
               <div key={product.id} className="stock-card">
@@ -269,9 +278,6 @@ export const StockTab: React.FC<StockTabProps> = ({
                         <strong className="text-primary">
                           {formatMoney(product.price, currency)}
                         </strong>
-                        {product.aliases.length > 0 && (
-                          <span> • Mots-clés: {product.aliases.slice(0, 3).join(', ')}</span>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -400,6 +406,7 @@ export const StockTab: React.FC<StockTabProps> = ({
                     defaultCurrency={currency}
                     min={0}
                     required
+                    lockCurrency
                   />
                 </div>
                 <div>
@@ -419,20 +426,6 @@ export const StockTab: React.FC<StockTabProps> = ({
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="field-label" htmlFor="prod-aliases">
-                  Mots-clés de recherche (séparés par virgule)
-                </label>
-                <input
-                  id="prod-aliases"
-                  type="text"
-                  className="input"
-                  placeholder="Ex: cola, kola, gazeuse"
-                  value={aliases}
-                  onChange={(e) => setAliases(e.target.value)}
-                />
               </div>
 
               <label className="checkbox-row">

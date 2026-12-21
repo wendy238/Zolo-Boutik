@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -30,16 +30,37 @@ import { usePwaInstall } from './hooks/usePwaInstall';
 import { formatDateFr, formatMoney, normalizeCurrency } from './utils/format';
 import { computeDayTotals, computeProductSummary } from './utils/summary';
 import { SellTab } from './components/SellTab';
-import { ControlTab } from './components/ControlTab';
-import { StockTab } from './components/StockTab';
-import { HistoryTab } from './components/HistoryTab';
-import { AdminTab } from './components/AdminTab';
-import { SettingsTab } from './components/SettingsTab';
-import { AccountPage, SubscriptionPage, SupportPage } from './components/MenuPages';
-import { SaasAdminView } from './components/SaasAdminView';
 import { PrintReport } from './components/PrintReport';
 import { ShopAuthModal } from './components/ShopAuthModal';
 import { LandingPage } from './components/LandingPage';
+
+const ControlTab = lazy(() =>
+  import('./components/ControlTab').then((m) => ({ default: m.ControlTab })),
+);
+const StockTab = lazy(() =>
+  import('./components/StockTab').then((m) => ({ default: m.StockTab })),
+);
+const HistoryTab = lazy(() =>
+  import('./components/HistoryTab').then((m) => ({ default: m.HistoryTab })),
+);
+const AdminTab = lazy(() =>
+  import('./components/AdminTab').then((m) => ({ default: m.AdminTab })),
+);
+const SettingsTab = lazy(() =>
+  import('./components/SettingsTab').then((m) => ({ default: m.SettingsTab })),
+);
+const AccountPage = lazy(() =>
+  import('./components/MenuPages').then((m) => ({ default: m.AccountPage })),
+);
+const SubscriptionPage = lazy(() =>
+  import('./components/MenuPages').then((m) => ({ default: m.SubscriptionPage })),
+);
+const SupportPage = lazy(() =>
+  import('./components/MenuPages').then((m) => ({ default: m.SupportPage })),
+);
+const SaasAdminView = lazy(() =>
+  import('./components/SaasAdminView').then((m) => ({ default: m.SaasAdminView })),
+);
 
 interface ToastState {
   message: string;
@@ -85,7 +106,7 @@ export function App() {
     );
   });
   const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(
-    () => sessionStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
+    () => localStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
   );
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [newPasswordBusy, setNewPasswordBusy] = useState(false);
@@ -205,7 +226,7 @@ export function App() {
 
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
     if (!auth.isOwner) {
-      notify('La modification de la devise est réservée au propriétaire.', 'error');
+      notify('La modification de la devise est réservée au propriétaire.');
       return;
     }
     if (nextCurrency === activeCurrency) return;
@@ -340,18 +361,27 @@ export function App() {
   if (auth.user && showSaasConsole) {
     return (
       <>
-        <SaasAdminView
-          userEmail={auth.user.email}
-          initialCurrency={activeCurrency}
-          onClose={() => {
-            setShowSaasConsole(false);
-            if (window.location.hash === '#saas-admin') {
-              window.history.replaceState(null, '', window.location.pathname + window.location.search);
-            }
-          }}
-          onRefreshUserShops={auth.refreshShops}
-          onNotify={notify}
-        />
+        <Suspense
+          fallback={
+            <div className="splash-screen">
+              <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
+              <span className="muted small">Chargement…</span>
+            </div>
+          }
+        >
+          <SaasAdminView
+            userEmail={auth.user.email}
+            initialCurrency={activeCurrency}
+            onClose={() => {
+              setShowSaasConsole(false);
+              if (window.location.hash === '#saas-admin') {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              }
+            }}
+            onRefreshUserShops={auth.refreshShops}
+            onNotify={notify}
+          />
+        </Suspense>
         {toast && (
           <div className="toast" role="status">
             <span>{toast.message}</span>
@@ -670,7 +700,7 @@ export function App() {
                   style={{ width: 28, height: 28 }}
                   aria-label="Masquer"
                   onClick={() => {
-                    sessionStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+                    localStorage.setItem(INSTALL_DISMISSED_KEY, '1');
                     setInstallBannerDismissed(true);
                   }}
                 >
@@ -702,16 +732,43 @@ export function App() {
                 );
               }}
               onRemoveSale={(id) => {
+                const target = data.currentDay.sales.find((s) => s.id === id);
+                const me = store.activeSeller.trim().toLowerCase();
+                const saleOwner = (target?.soldBy || '').trim().toLowerCase();
+                if (!auth.isAdmin && (!me || !saleOwner || me !== saleOwner)) {
+                  notify("Tu ne peux pas effacer une vente que tu n'as pas effectuée.");
+                  return;
+                }
                 store.removeSale(id);
                 notify('Vente supprimée.');
               }}
-              onUpdateSaleQuantity={store.updateSaleQuantity}
+              onUpdateSaleQuantity={(id, qty) => {
+                const target = data.currentDay.sales.find((s) => s.id === id);
+                const me = store.activeSeller.trim().toLowerCase();
+                const saleOwner = (target?.soldBy || '').trim().toLowerCase();
+                if (!auth.isAdmin && (!me || !saleOwner || me !== saleOwner)) {
+                  notify("Tu ne peux pas modifier une vente que tu n'as pas effectuée.");
+                  return;
+                }
+                store.updateSaleQuantity(id, qty);
+              }}
+              canManageAllSales={auth.isAdmin}
+              currentSellerName={store.activeSeller}
+              onNotify={(msg) => notify(msg)}
               onAddFirstProduct={() => {
                 setActiveTab('stock');
                 setOpenAddProductSignal((n) => n + 1);
               }}
             />
           )}
+
+          <Suspense
+            fallback={
+              <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+                <span className="muted small">Chargement…</span>
+              </div>
+            }
+          >
 
           {activeTab === 'control' && (
             <ControlTab
@@ -889,6 +946,7 @@ export function App() {
               onNotify={notify}
             />
           )}
+          </Suspense>
         </main>
 
         {/* Modal guide d'installation (iPhone / navigateurs sans prompt automatique) */}
@@ -1019,7 +1077,7 @@ export function App() {
             onClick={() => {
               if (!auth.isAdmin) {
                 setShowMainMenu(false);
-                notify("Accès réservé à l'administrateur.", 'error');
+                notify("Accès réservé à l'administrateur.");
                 return;
               }
               setShowMainMenu((v) => !v);

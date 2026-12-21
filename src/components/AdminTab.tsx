@@ -174,12 +174,16 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const stockAlerts = useMemo(() => {
     const sold = computeSoldByProductId(currentDay.sales);
     return products
-      .filter((p) => p.openingStock !== null)
+      .filter((p) => p.openingStock !== null && (p.openingStock > 0 || p.restockedToday > 0))
       .map((p) => {
         const remaining = (p.openingStock || 0) + p.restockedToday - (sold[p.id] || 0);
         return { product: p, remaining };
       })
-      .filter((item) => item.remaining <= item.product.lowStockThreshold)
+      .filter(
+        (item) =>
+          item.remaining <= 0 ||
+          (item.product.lowStockThreshold > 0 && item.remaining <= item.product.lowStockThreshold),
+      )
       .sort((a, b) => a.remaining - b.remaining);
   }, [products, currentDay.sales]);
 

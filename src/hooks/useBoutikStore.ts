@@ -335,7 +335,10 @@ export function useBoutikStore({
           price: Number(row.price) || 0,
           openingStock: row.opening_stock === null ? null : Number(row.opening_stock),
           restockedToday: Number(row.restocked_today) || 0,
-          lowStockThreshold: Number(row.low_stock_threshold) || 5,
+          lowStockThreshold:
+            row.low_stock_threshold !== null && row.low_stock_threshold !== undefined
+              ? Math.max(0, Number(row.low_stock_threshold))
+              : 0,
           createdAt: row.created_at || new Date().toISOString(),
         }));
 
@@ -594,7 +597,7 @@ export function useBoutikStore({
               price,
               openingStock: params.openingStock !== undefined ? params.openingStock : null,
               restockedToday: 0,
-              lowStockThreshold: 5,
+              lowStockThreshold: 0,
               createdAt: new Date().toISOString(),
             }
           : null;
@@ -1110,6 +1113,7 @@ export function useBoutikStore({
   return {
     data,
     syncStatus,
+    activeSeller,
     addProductSale,
     addCustomSale,
     removeSale,
