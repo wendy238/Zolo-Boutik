@@ -1,6 +1,7 @@
 import {
   getAuthenticatedUser,
-  getI5Config,
+  getBazikAccessToken,
+  getBazikConfig,
   getSupabaseAdmin,
   type ApiRequest,
   type ApiResponse,
@@ -26,11 +27,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const shopId = String(body.shopId || '').trim();
     const planId = String(body.planId || '').trim();
-    const paymentMethod = String(body.paymentMethod || '').toLowerCase().trim();
+    const paymentMethod = String(body.paymentMethod || 'moncash').toLowerCase().trim();
 
-    if (!shopId || !planId || !['moncash', 'natcash'].includes(paymentMethod)) {
+    if (!shopId || !planId || paymentMethod !== 'moncash') {
       return res.status(400).json({
-        error: 'Paramètres invalides (shopId, planId, paymentMethod requis).',
+        error: 'Paramètres invalides (shopId, planId et paymentMethod=moncash requis).',
       });
     }
 
@@ -58,11 +59,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(404).json({ error: 'Formule d’abonnement introuvable.' });
     }
 
-    const i5 = getI5Config();
-    if (!i5.configured) {
+    const bazik = getBazikConfig();
+    if (!bazik.configured) {
       return res.status(503).json({
         error:
-          'Passerelle i5 en attente de configuration serveur (variables I5_API_URL et I5_API_KEY requises sur Vercel).',
+          'Passerelle Bazik en attente de configuration serveur (BAZIK_USER_ID et BAZIK_SECRET_KEY requis).',
       });
     }
 
@@ -74,9 +75,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       shop_id: shopId,
       user_id: user.id,
       plan_id: plan.id,
-      payment_method: paymentMethod,
+      payment_method: 'moncash',
       amount_htg: amountHtg,
-      gateway: 'i5',
+      gateway: 'bazik',
       status: 'pending',
     });
 
@@ -84,23 +85,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(500).json({ error: insertErr.message });
     }
 
-    // Appel API i5 côté serveur
-    const i5Res = await fetch(`${i5.apiUrl}/v1/payments`, {
+    const accessToken = await getBazikAccessToken();
+
+    // Appel API Bazik (MonCash uniquement) côté serveur
+    const bazikRes = await fetch(`${bazik.apiUrl}/moncash/token`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${i5.apiKey}`,
-        ...(i5.appId ? { 'X-App-Id': i5.appId } : {}),
+        Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        amount: amountHtg,
-        currency: 'HTG',
-        method: paymentMethod,
-        reference: txId,
+        gdes: amountHtg,
+        successUrl: `${bazik.baseUrl}/paiement/succes?tx=${encodeURIComponent(txId)}`,
+        errorUrl: `${bazik.baseUrl}/paiement/annule?tx=${encodeURIComponent(txId)}`,
         description: `Zolo Boutik - ${plan.name}`,
-        callbackUrl: `${i5.baseUrl}/api/paiement/callback`,
-        returnUrl: `${i5.baseUrl}/paiement/succes?tx=${encodeURIComponent(txId)}`,
-        cancelUrl: `${i5.baseUrl}/paiement/annule?tx=${encodeURIComponent(txId)}`,
+        referenceId: txId,
+        ...(user.email ? { customerEmail: user.email } : {}),
+        webhookUrl: `${bazik.baseUrl}/api/paiement/callback`,
         metadata: {
           tx_id: txId,
           shop_id: shopId,
@@ -110,30 +111,42 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }),
     });
 
-    const i5Data = (await i5Res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!i5Res.ok) {
+    const bazikData = (await bazikRes.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!bazikRes.ok) {
       await admin
         .from('payment_transactions')
-        .update({ status: 'failed', raw_payload: i5Data })
+        .update({ status: 'failed', raw_payload: bazikData })
         .eq('id', txId);
+      const errObj = bazikData?.error as Record<string, unknown> | undefined;
       return res.status(502).json({
-        error: String(i5Data?.message || i5Data?.error || 'Échec d’initialisation i5.'),
+        error: String(
+          errObj?.message || bazikData?.message || bazikData?.error || 'Échec d’initialisation Bazik.',
+        ),
       });
     }
 
-    const dataObj = (i5Data.data as Record<string, unknown> | undefined) || i5Data;
+    const dataObj = (bazikData.data as Record<string, unknown> | undefined) || bazikData;
     const gatewayRef = String(
-      dataObj.reference || dataObj.transactionId || dataObj.id || txId,
+      dataObj.orderId ||
+        dataObj.referenceId ||
+        dataObj.reference ||
+        dataObj.transactionId ||
+        dataObj.id ||
+        txId,
     );
     const paymentUrl = String(
-      dataObj.paymentUrl || dataObj.checkoutUrl || dataObj.redirectUrl || '',
+      dataObj.redirectUrl ||
+        dataObj.redirect_url ||
+        dataObj.paymentUrl ||
+        dataObj.checkoutUrl ||
+        '',
     );
 
     await admin
       .from('payment_transactions')
       .update({
         gateway_reference: gatewayRef,
-        raw_payload: i5Data,
+        raw_payload: bazikData,
       })
       .eq('id', txId);
 

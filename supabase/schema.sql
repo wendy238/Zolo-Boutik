@@ -53,15 +53,15 @@ values
   ('annual', 'Abonnement annuel', 7500, 365, 3)
 on conflict (id) do nothing;
 
--- 1d. Transactions de paiement (i5 / MonCash / NatCash)
+-- 1d. Transactions de paiement (Bazik / MonCash uniquement)
 create table if not exists public.payment_transactions (
   id text primary key,
   shop_id uuid not null references public.shops(id) on delete cascade,
   user_id uuid references auth.users(id) on delete set null,
   plan_id text not null references public.subscription_plans(id),
-  payment_method text not null, -- 'moncash' | 'natcash'
+  payment_method text not null default 'moncash', -- 'moncash'
   amount_htg numeric not null,
-  gateway text not null default 'i5',
+  gateway text not null default 'bazik',
   gateway_reference text unique,
   status text not null default 'pending', -- 'pending' | 'completed' | 'failed' | 'cancelled'
   raw_payload jsonb not null default '{}'::jsonb,
@@ -204,6 +204,28 @@ as $$
   );
 $$;
 
+create or replace function public.is_shop_owner(target_shop_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.shop_members
+    where shop_id = target_shop_id
+      and user_id = auth.uid()
+      and role = 'owner'
+  )
+  or exists (
+    select 1
+    from public.shops
+    where id = target_shop_id
+      and created_by = auth.uid()
+  );
+$$;
+
 create or replace function public.is_shop_admin(target_shop_id uuid)
 returns boolean
 language sql
@@ -294,8 +316,10 @@ create policy "members_select_shops" on public.shops
   for select using (public.is_shop_member(id) or created_by = auth.uid());
 
 drop policy if exists "members_update_shops" on public.shops;
-create policy "members_update_shops" on public.shops
-  for update using (public.is_shop_member(id) and public.is_shop_writable(id));
+drop policy if exists "owner_update_shops" on public.shops;
+create policy "owner_update_shops" on public.shops
+  for update using (public.is_shop_owner(id) and public.is_shop_writable(id))
+  with check (public.is_shop_owner(id) and public.is_shop_writable(id));
 
 -- Policies : shop_members
 drop policy if exists "members_select_members" on public.shop_members;
@@ -464,23 +488,36 @@ end;
 $$;
 
 -- Récupère toutes les boutiques auxquelles l'utilisateur connecté est rattaché (propriétaire ou employé)
+-- Le code d'invitation n'est retourné qu'au propriétaire de la boutique
 create or replace function public.get_my_shops()
 returns setof public.shops
-language sql
+language plpgsql
 security definer
 stable
 set search_path = public
 as $$
-  select s.*
-  from public.shops s
-  where s.created_by = auth.uid()
-     or exists (
-       select 1
-       from public.shop_members sm
-       where sm.shop_id = s.id
-         and sm.user_id = auth.uid()
-     )
-  order by s.created_at asc;
+declare
+  v_shop public.shops;
+begin
+  for v_shop in
+    select s.*
+    from public.shops s
+    where s.created_by = auth.uid()
+       or exists (
+         select 1
+         from public.shop_members sm
+         where sm.shop_id = s.id
+           and sm.user_id = auth.uid()
+       )
+    order by s.created_at asc
+  loop
+    if not public.is_shop_owner(v_shop.id) then
+      v_shop.invite_code := '';
+    end if;
+    return next v_shop;
+  end loop;
+  return;
+end;
 $$;
 
 -- Synchronise automatiquement l'état d'expiration et génère les rappels J-3 / expiration
@@ -704,6 +741,10 @@ begin
   on conflict (shop_id, user_id)
   do update set display_name = excluded.display_name;
 
+  if not public.is_shop_owner(v_shop.id) then
+    v_shop.invite_code := '';
+  end if;
+
   return v_shop;
 end;
 $$;
@@ -725,8 +766,8 @@ begin
     raise exception 'Authentification requise';
   end if;
 
-  if not public.is_shop_admin(p_shop_id) then
-    raise exception 'Action réservée au patron / admin de la boutique';
+  if not public.is_shop_owner(p_shop_id) then
+    raise exception 'Action réservée au propriétaire de la boutique';
   end if;
 
   loop

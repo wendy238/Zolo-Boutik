@@ -34,25 +34,74 @@ export async function getAuthenticatedUser(req: ApiRequest, admin: SupabaseClien
   return data.user;
 }
 
-export function getI5Config() {
-  const apiUrl = (process.env.I5_API_URL || '').trim().replace(/\/+$/, '');
-  const appId = (process.env.I5_APP_ID || '').trim();
-  const apiKey = (process.env.I5_API_KEY || '').trim();
-  const webhookSecret = (process.env.I5_WEBHOOK_SECRET || '').trim();
+export function getBazikConfig() {
+  const apiUrl = (process.env.BAZIK_API_URL || 'https://api.bazik.io').trim().replace(/\/+$/, '');
+  const userId = (process.env.BAZIK_USER_ID || '').trim();
+  const secretKey = (process.env.BAZIK_SECRET_KEY || '').trim();
+  const webhookSecret = (process.env.BAZIK_WEBHOOK_SECRET || '').trim();
   const baseUrl = (process.env.APP_BASE_URL || 'https://zoloboutik.vercel.app')
     .trim()
     .replace(/\/+$/, '');
   return {
-    configured: Boolean(apiUrl && apiKey),
+    configured: Boolean(apiUrl && userId && secretKey),
     apiUrl,
-    appId,
-    apiKey,
+    userId,
+    secretKey,
     webhookSecret,
     baseUrl,
   };
 }
 
-export function verifyWebhookSignature(rawBody: string, signatureHeader: string, secret: string): boolean {
+let cachedBazikToken: string | null = null;
+let cachedBazikTokenExpiresAt = 0;
+
+export async function getBazikAccessToken(): Promise<string> {
+  const cfg = getBazikConfig();
+  if (!cfg.configured) {
+    throw new Error(
+      'Passerelle Bazik non configurée côté serveur (BAZIK_USER_ID et BAZIK_SECRET_KEY requis).',
+    );
+  }
+
+  // Réutiliser le token s'il reste au moins 5 minutes de validité
+  if (cachedBazikToken && Date.now() < cachedBazikTokenExpiresAt - 5 * 60 * 1000) {
+    return cachedBazikToken;
+  }
+
+  const res = await fetch(`${cfg.apiUrl}/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userID: cfg.userId,
+      secretKey: cfg.secretKey,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    expires_at?: number;
+    message?: string;
+    error?: { message?: string } | string;
+  };
+
+  if (!res.ok || !data?.token) {
+    const errMsg =
+      typeof data?.error === 'string'
+        ? data.error
+        : data?.error?.message || data?.message || `Authentification Bazik échouée (${res.status}).`;
+    throw new Error(errMsg);
+  }
+
+  cachedBazikToken = data.token;
+  cachedBazikTokenExpiresAt = Number(data.expires_at || Date.now() + 55 * 60 * 1000);
+  return data.token;
+}
+
+export function verifyWebhookSignature(
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+): boolean {
   if (!secret || !signatureHeader) return false;
   const cleanSig = signatureHeader.replace(/^sha256=/i, '').trim();
   const expected = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
@@ -66,30 +115,25 @@ export function verifyWebhookSignature(rawBody: string, signatureHeader: string,
   }
 }
 
-export async function queryI5TransactionStatus(
-  gatewayReference: string,
+export async function queryBazikTransactionStatus(
+  orderId: string,
 ): Promise<{ status: 'completed' | 'pending' | 'failed' | 'cancelled'; raw: unknown }> {
-  const cfg = getI5Config();
-  if (!cfg.configured) {
-    throw new Error('Passerelle i5 non configurée côté serveur (I5_API_URL / I5_API_KEY).');
-  }
+  const cfg = getBazikConfig();
+  const token = await getBazikAccessToken();
 
-  const res = await fetch(
-    `${cfg.apiUrl}/v1/payments/${encodeURIComponent(gatewayReference)}`,
-    {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${cfg.apiKey}`,
-        ...(cfg.appId ? { 'X-App-Id': cfg.appId } : {}),
-        'Content-Type': 'application/json',
-      },
+  const res = await fetch(`${cfg.apiUrl}/order/${encodeURIComponent(orderId)}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
     },
-  );
+  });
 
   const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
+    const errObj = payload?.error as Record<string, unknown> | undefined;
     throw new Error(
-      String(payload?.message || payload?.error || `Erreur passerelle i5 (${res.status})`),
+      String(errObj?.message || payload?.message || payload?.error || `Erreur passerelle Bazik (${res.status})`),
     );
   }
 

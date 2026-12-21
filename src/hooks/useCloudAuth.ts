@@ -669,7 +669,7 @@ export function useCloudAuth() {
       const joined: ShopInfo = {
         id: row.id,
         name: row.name,
-        inviteCode: row.invite_code,
+        inviteCode: row.created_by && user.id && row.created_by === user.id ? String(row.invite_code || '') : '',
         currency: normalizeCurrency(row.currency || '$HT'),
         createdBy: row.created_by ?? null,
       };
@@ -691,6 +691,11 @@ export function useCloudAuth() {
     async (shopId: string, newName: string) => {
       const clean = newName.trim();
       if (!clean) return;
+      const targetShop = shops.find((s) => s.id === shopId);
+      const isShopOwner =
+        Boolean(targetShop?.createdBy && user?.id && targetShop.createdBy === user.id) ||
+        (activeShop?.id === shopId && members.some((m) => m.userId === user?.id && m.role === 'owner'));
+      if (!isShopOwner) return;
       setShops((prev) => {
         const next = prev.map((s) => (s.id === shopId ? { ...s, name: clean } : s));
         saveCachedShops(next);
@@ -700,11 +705,16 @@ export function useCloudAuth() {
         await supabase.from('shops').update({ name: clean }).eq('id', shopId);
       }
     },
-    [],
+    [shops, user?.id, activeShop?.id, members],
   );
 
   const updateShopCurrency = useCallback(
     async (shopId: string, currency: CurrencyCode) => {
+      const targetShop = shops.find((s) => s.id === shopId);
+      const isShopOwner =
+        Boolean(targetShop?.createdBy && user?.id && targetShop.createdBy === user.id) ||
+        (activeShop?.id === shopId && members.some((m) => m.userId === user?.id && m.role === 'owner'));
+      if (!isShopOwner) return;
       const normalized = normalizeCurrency(currency);
       setShops((prev) => {
         const next = prev.map((s) =>
@@ -717,7 +727,7 @@ export function useCloudAuth() {
         await supabase.from('shops').update({ currency: normalized }).eq('id', shopId);
       }
     },
-    [],
+    [shops, user?.id, activeShop?.id, members],
   );
 
   const updateMemberRole = useCallback(
@@ -801,10 +811,12 @@ export function useCloudAuth() {
   const currentUserRole: ShopMemberRole =
     currentMember?.role ??
     (activeShop?.createdBy && user?.id && activeShop.createdBy === user.id ? 'owner' : 'member');
-  const isAdmin =
+  const isOwner =
     currentUserRole === 'owner' ||
-    currentUserRole === 'admin' ||
     Boolean(activeShop?.createdBy && user?.id && activeShop.createdBy === user.id);
+  const isAdmin =
+    isOwner ||
+    currentUserRole === 'admin';
 
   // Calcul précis du statut d'abonnement / essai 7 jours et du mode lecture seule
   const subscriptionInfo = (() => {
@@ -895,6 +907,7 @@ export function useCloudAuth() {
     activeShop,
     members,
     currentUserRole,
+    isOwner,
     isAdmin,
     isSaasAdmin,
     plans,

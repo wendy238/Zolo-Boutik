@@ -1,7 +1,7 @@
 import {
   getAuthenticatedUser,
   getSupabaseAdmin,
-  queryI5TransactionStatus,
+  queryBazikTransactionStatus,
   type ApiRequest,
   type ApiResponse,
 } from './_shared.js';
@@ -53,7 +53,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     const refToVerify = tx.gateway_reference || tx.id;
-    const verified = await queryI5TransactionStatus(refToVerify);
+    const verified = await queryBazikTransactionStatus(refToVerify);
 
     if (verified.status === 'completed') {
       const { error: actErr } = await admin.rpc('activate_shop_subscription_from_payment', {

@@ -125,7 +125,7 @@ export interface BoutikData {
 export type ShopPlan = 'free' | 'pro' | 'business';
 export type ShopStatus = 'active' | 'suspended';
 export type SubscriptionStatus = 'trial' | 'active' | 'expired' | 'suspended';
-export type PaymentMethod = 'moncash' | 'natcash';
+export type PaymentMethod = 'moncash';
 export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
 
 export interface SubscriptionPlan {

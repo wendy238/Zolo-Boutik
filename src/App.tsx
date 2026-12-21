@@ -199,7 +199,7 @@ export function App() {
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
     if (nextCurrency === activeCurrency) return;
     store.updateSettings({ currency: nextCurrency });
-    if (auth.activeShop) {
+    if (auth.activeShop && auth.isOwner) {
       auth.updateShopCurrency(auth.activeShop.id, nextCurrency);
     }
     notify(
@@ -545,6 +545,19 @@ export function App() {
                 <span>Assistance</span>
               </button>
 
+              <button
+                type="button"
+                className={`menu-item ${activeTab === 'settings' ? 'active' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setShowMainMenu(false);
+                }}
+              >
+                <Settings size={17} />
+                <span>Paramètres</span>
+              </button>
+
               <div className="divider" />
 
               <button
@@ -776,6 +789,7 @@ export function App() {
             <SupportPage
               activeShop={auth.activeShop}
               userEmail={auth.user.email}
+              isOwner={auth.isOwner}
               syncStatus={syncStatus}
               onBack={() => setActiveTab('sell')}
               onNotify={notify}
@@ -789,6 +803,7 @@ export function App() {
               activeShop={auth.activeShop}
               members={auth.members}
               isAdmin={auth.isAdmin}
+              isOwner={auth.isOwner}
               isSaasAdmin={auth.isSaasAdmin}
               currentUserRole={auth.currentUserRole}
               settings={data.settings}
@@ -807,6 +822,19 @@ export function App() {
               onOpenDashboard={() => setActiveTab('dashboard')}
               onOpenSaasAdmin={() => setShowSaasConsole(true)}
               onUpdateSettings={(patch) => {
+                if (!auth.isOwner) {
+                  // Un vendeur ne peut pas modifier les informations/configuration de la boutique
+                  const allowedPatch: Partial<typeof patch> = {};
+                  if (patch.sellerName !== undefined) allowedPatch.sellerName = patch.sellerName;
+                  if (patch.notifications !== undefined) allowedPatch.notifications = patch.notifications;
+                  if (Object.keys(allowedPatch).length > 0) {
+                    store.updateSettings(allowedPatch);
+                    if (allowedPatch.sellerName !== undefined) {
+                      auth.setDisplayName(allowedPatch.sellerName);
+                    }
+                  }
+                  return;
+                }
                 store.updateSettings(patch);
                 if (patch.shopName && auth.activeShop) {
                   auth.updateShopName(auth.activeShop.id, patch.shopName);
@@ -888,7 +916,7 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation inférieure mobile (5 onglets fixes) */}
+        {/* Navigation inférieure mobile (4 onglets fixes) */}
         <nav className="bottom-nav" aria-label="Navigation principale">
           <button
             type="button"
@@ -929,15 +957,6 @@ export function App() {
           >
             <History size={20} />
             <span>Historique</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setActiveTab('settings')}
-          >
-            <Settings size={20} />
-            <span>Paramètres</span>
           </button>
         </nav>
       </div>

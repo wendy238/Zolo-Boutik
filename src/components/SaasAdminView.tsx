@@ -841,7 +841,7 @@ export const SaasAdminView: React.FC<SaasAdminViewProps> = ({
                   <div className="card stack-sm">
                     <h2 className="section-title row-gap-xs">
                       <CreditCard size={17} className="text-primary" />
-                      <span>Transactions i5 (MonCash / NatCash)</span>
+                      <span>Transactions Bazik (MonCash)</span>
                     </h2>
                     {!dashboard.transactions || dashboard.transactions.length === 0 ? (
                       <p className="muted small" style={{ margin: 0 }}>

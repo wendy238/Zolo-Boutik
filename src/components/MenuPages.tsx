@@ -84,7 +84,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
   onNotify,
 }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || 'monthly');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('moncash');
+  const paymentMethod: PaymentMethod = 'moncash';
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [payInfo, setPayInfo] = useState<string | null>(null);
@@ -141,7 +141,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
       };
 
       if (!res.ok) {
-        setPayError(data.error || 'Impossible d’initialiser le paiement i5.');
+        setPayError(data.error || 'Impossible d’initialiser le paiement Bazik.');
         return;
       }
 
@@ -230,7 +230,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
         )}
       </div>
 
-      {/* Choix de la formule & paiement i5 (MonCash / NatCash) */}
+      {/* Choix de la formule & paiement Bazik (MonCash uniquement) */}
       <div className="card stack-sm">
         <h2 className="section-title row-gap-xs">
           <Sparkles size={17} className="text-primary" />
@@ -272,21 +272,15 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
         </div>
 
         <div>
-          <span className="field-label">Moyen de paiement (passerelle i5)</span>
+          <span className="field-label">Moyen de paiement (passerelle Bazik)</span>
           <div className="segmented-control">
             <button
               type="button"
-              className={`seg-btn ${paymentMethod === 'moncash' ? 'active' : ''}`}
-              onClick={() => setPaymentMethod('moncash')}
+              className="seg-btn active"
+              disabled
+              style={{ opacity: 1, cursor: 'default' }}
             >
-              <Smartphone size={14} /> MonCash
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${paymentMethod === 'natcash' ? 'active' : ''}`}
-              onClick={() => setPaymentMethod('natcash')}
-            >
-              <Smartphone size={14} /> NatCash
+              <Smartphone size={14} /> MonCash uniquement
             </button>
           </div>
         </div>
@@ -303,10 +297,8 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
           >
             <CheckCircle2 size={17} />
             {paying
-              ? 'Initialisation i5…'
-              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')} via ${
-                  paymentMethod === 'moncash' ? 'MonCash' : 'NatCash'
-                }`}
+              ? 'Initialisation MonCash…'
+              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')} via MonCash`}
           </button>
         )}
       </div>
@@ -520,7 +512,8 @@ export const AccountPage: React.FC<AccountPageProps> = ({
                   <div>
                     <strong>{s.name}</strong>
                     <div className="tiny muted">
-                      {s.inviteCode} • {s.currency}
+                      {s.inviteCode ? `${s.inviteCode} • ` : ''}
+                      {s.currency}
                     </div>
                   </div>
                 </div>
@@ -552,6 +545,7 @@ export const AccountPage: React.FC<AccountPageProps> = ({
 interface SupportPageProps {
   activeShop: ShopInfo | null;
   userEmail: string;
+  isOwner?: boolean;
   syncStatus: SyncStatus;
   onBack: () => void;
   onNotify: (msg: string) => void;
@@ -560,12 +554,17 @@ interface SupportPageProps {
 export const SupportPage: React.FC<SupportPageProps> = ({
   activeShop,
   userEmail,
+  isOwner = false,
   syncStatus,
   onBack,
   onNotify,
 }) => {
   const handleWhatsAppSupport = () => {
-    const text = `Bonjour support Zolo Boutik,\nBoutique : ${activeShop?.name || 'Local'} (${activeShop?.inviteCode || '—'})\nCompte : ${userEmail}\nBesoin d'aide : `;
+    const shopLabel =
+      isOwner && activeShop?.inviteCode
+        ? `${activeShop.name} (${activeShop.inviteCode})`
+        : activeShop?.name || 'Local';
+    const text = `Bonjour support Zolo Boutik,\nBoutique : ${shopLabel}\nCompte : ${userEmail}\nBesoin d'aide : `;
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       '_blank',
@@ -611,14 +610,16 @@ export const SupportPage: React.FC<SupportPageProps> = ({
           </p>
         </div>
 
-        <div className="sub-card stack-xs">
-          <strong className="small">Comment connecter une vendeuse sur son téléphone ?</strong>
-          <p className="muted tiny" style={{ margin: 0 }}>
-            Va dans <strong>Paramètres → Gestion des employés</strong>, partage le code boutique (
-            <code>{activeShop?.inviteCode || 'ZOLO-XXXX'}</code>) et demande-lui de choisir{' '}
-            <em>Rejoindre (code)</em>.
-          </p>
-        </div>
+        {isOwner && (
+          <div className="sub-card stack-xs">
+            <strong className="small">Comment connecter une vendeuse sur son téléphone ?</strong>
+            <p className="muted tiny" style={{ margin: 0 }}>
+              Va dans <strong>Paramètres → Gestion des employés</strong>, partage le code boutique (
+              <code>{activeShop?.inviteCode || 'ZOLO-XXXX'}</code>) et demande-lui de choisir{' '}
+              <em>Rejoindre (code)</em>.
+            </p>
+          </div>
+        )}
 
         <div className="sub-card stack-xs">
           <strong className="small">Que se passe-t-il si internet coupe ?</strong>
@@ -642,7 +643,9 @@ export const SupportPage: React.FC<SupportPageProps> = ({
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={async () => {
-            const diag = `Zolo Boutik | ${activeShop?.name || 'Local'} | ${activeShop?.inviteCode || '—'} | ${userEmail} | sync=${syncStatus}`;
+            const codePart =
+              isOwner && activeShop?.inviteCode ? ` | ${activeShop.inviteCode}` : '';
+            const diag = `Zolo Boutik | ${activeShop?.name || 'Local'}${codePart} | ${userEmail} | sync=${syncStatus}`;
             try {
               await navigator.clipboard.writeText(diag);
               onNotify('Infos diagnostic copiées !');

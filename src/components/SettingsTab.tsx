@@ -50,6 +50,7 @@ interface SettingsTabProps {
   activeShop: ShopInfo | null;
   members: ShopMemberInfo[];
   isAdmin?: boolean;
+  isOwner?: boolean;
   isSaasAdmin?: boolean;
   currentUserRole?: ShopMemberRole;
   settings: ShopSettings;
@@ -90,6 +91,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   activeShop,
   members,
   isAdmin = false,
+  isOwner = false,
   isSaasAdmin = false,
   currentUserRole = 'member',
   settings,
@@ -267,7 +269,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   return (
     <div className="stack-md">
-      {/* 1. INFORMATIONS DE LA BOUTIQUE */}
+      {/* 1. INFORMATIONS DE LA BOUTIQUE (réservé au propriétaire) */}
+      {isOwner && (
       <div className="card stack-sm">
         <div className="row-between">
           <h2 className="section-title row-gap-xs">
@@ -382,8 +385,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </button>
         )}
       </div>
+      )}
 
-      {/* 2. CONFIGURATION DE LA BOUTIQUE */}
+      {/* 2. CONFIGURATION DE LA BOUTIQUE (réservé au propriétaire) */}
+      {isOwner && (
       <div className="card stack-sm">
         <h2 className="section-title row-gap-xs">
           <Sliders size={17} className="text-primary" />
@@ -457,6 +462,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </label>
         </div>
       </div>
+      )}
 
       {/* 3. GESTION DES EMPLOYÉS */}
       <div id="settings-employees" className="card stack-sm">
@@ -481,7 +487,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         {errorMsg && <div className="alert-box danger">{errorMsg}</div>}
         {teamError && <div className="alert-box danger">{teamError}</div>}
 
-        {activeShop && (
+        {activeShop && isOwner && (
           <div className="shop-code-card">
             <div className="invite-code-box">
               <div>
@@ -649,7 +655,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <Building2 size={16} />
                   <div>
                     <strong>{s.name}</strong>
-                    <div className="tiny muted">{s.inviteCode}</div>
+                    {s.inviteCode && <div className="tiny muted">{s.inviteCode}</div>}
                   </div>
                 </div>
                 {activeShop?.id === s.id && <Check size={16} className="text-primary" />}

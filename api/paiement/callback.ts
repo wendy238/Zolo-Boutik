@@ -1,7 +1,7 @@
 import {
-  getI5Config,
+  getBazikConfig,
   getSupabaseAdmin,
-  queryI5TransactionStatus,
+  queryBazikTransactionStatus,
   verifyWebhookSignature,
   type ApiRequest,
   type ApiResponse,
@@ -20,24 +20,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       unknown
     >;
 
-    const i5 = getI5Config();
+    const bazik = getBazikConfig();
     const signature = String(
-      req.headers['x-i5-signature'] ||
-        req.headers['x-webhook-signature'] ||
-        req.headers['x-tranzak-signature'] ||
-        '',
+      req.headers['x-bazik-signature'] || req.headers['x-webhook-signature'] || '',
     );
 
-    if (i5.webhookSecret && !verifyWebhookSignature(rawBody, signature, i5.webhookSecret)) {
-      return res.status(401).json({ error: 'Signature webhook invalide.' });
+    if (bazik.webhookSecret && !verifyWebhookSignature(rawBody, signature, bazik.webhookSecret)) {
+      return res.status(401).json({ error: 'Signature webhook Bazik invalide.' });
     }
 
     const dataObj = (payload.data as Record<string, unknown> | undefined) || payload;
     const metadata = (dataObj.metadata as Record<string, unknown> | undefined) || {};
 
-    const txId = String(metadata.tx_id || dataObj.reference || '').trim();
+    const txId = String(
+      metadata.tx_id || dataObj.referenceId || dataObj.reference || '',
+    ).trim();
     const gatewayRef = String(
-      dataObj.transactionId || dataObj.gatewayReference || dataObj.id || '',
+      dataObj.orderId || dataObj.transactionId || dataObj.gatewayReference || dataObj.id || '',
     ).trim();
 
     if (!txId && !gatewayRef) {
@@ -59,9 +58,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(200).json({ ok: true, alreadyProcessed: true });
     }
 
-    // Toujours vérifier la validité auprès de la passerelle i5 côté serveur
+    // Toujours vérifier la validité auprès de la passerelle Bazik côté serveur
     const refToVerify = gatewayRef || tx.gateway_reference || tx.id;
-    const verified = await queryI5TransactionStatus(refToVerify);
+    const verified = await queryBazikTransactionStatus(refToVerify);
 
     if (verified.status === 'completed') {
       const { error: actErr } = await admin.rpc('activate_shop_subscription_from_payment', {
