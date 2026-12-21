@@ -217,11 +217,45 @@ export function App() {
   };
 
   // Chargement initial de la session ou vérification des boutiques rattachées au compte
-  if (auth.authLoading || (auth.user && !auth.activeShop && (auth.shopsLoading || !auth.shopsResolved))) {
+  if (
+    auth.authLoading ||
+    (auth.user && !auth.activeShop && (auth.shopsLoading || (!auth.shopsResolved && !auth.shopsError)))
+  ) {
     return (
       <div className="splash-screen">
         <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
         <span className="muted small">Chargement de ta boutique…</span>
+      </div>
+    );
+  }
+
+  // Erreur lors du chargement de la boutique -> message clair + Réessayer (jamais bloqué)
+  if (auth.user && !auth.activeShop && auth.shopsError) {
+    return (
+      <div className="splash-screen" style={{ padding: 20 }}>
+        <div className="card stack-sm" style={{ maxWidth: 420, textAlign: 'center', padding: 24 }}>
+          <div className="admin-lock-icon" style={{ margin: '0 auto', background: '#fee2e2', color: '#dc2626' }}>
+            <AlertTriangle size={26} />
+          </div>
+          <h2 className="section-title">Chargement impossible</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            {auth.shopsError}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-full"
+            onClick={() => auth.refreshShops()}
+          >
+            <RefreshCw size={15} /> Réessayer
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger-outline btn-full"
+            onClick={() => auth.signOut()}
+          >
+            <LogOut size={15} /> Se déconnecter
+          </button>
+        </div>
       </div>
     );
   }

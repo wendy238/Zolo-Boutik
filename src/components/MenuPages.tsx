@@ -14,7 +14,6 @@ import {
   LogOut,
   MessageCircle,
   ShieldCheck,
-  Smartphone,
   Sparkles,
   User as UserIcon,
 } from 'lucide-react';
@@ -273,16 +272,6 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
           })}
         </div>
 
-        <div>
-          <span className="field-label">Moyen de paiement</span>
-          <div className="sub-card row-gap-xs">
-            <Smartphone size={15} className="text-primary" />
-            <span className="small">
-              Paiement sécurisé uniquement via <strong>MonCash</strong>
-            </span>
-          </div>
-        </div>
-
         {!isOwner && (
           <div className="alert-box warn">
             Seul le propriétaire de la boutique peut payer ou renouveler l’abonnement.
@@ -302,7 +291,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
             <CheckCircle2 size={17} />
             {paying
               ? 'Initialisation…'
-              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')}`}
+              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')} via MonCash`}
           </button>
         )}
       </div>
