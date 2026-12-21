@@ -14,6 +14,9 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        // Évite les deadlocks navigator.locks dans certains navigateurs / PWA
+        lock: async <R>(_name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> =>
+          await fn(),
       },
     })
   : null;

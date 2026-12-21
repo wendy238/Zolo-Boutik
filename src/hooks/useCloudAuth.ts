@@ -367,9 +367,13 @@ export function useCloudAuth() {
 
     let mounted = true;
 
+    const sessionTimeout = window.setTimeout(() => {
+      if (mounted) setAuthLoading(false);
+    }, 5000);
+
     supabase.auth
       .getSession()
-      .then(async ({ data: { session } }) => {
+      .then(({ data: { session } }) => {
         if (!mounted) return;
         if (session?.user) {
           const summary: AuthUserSummary = {
@@ -385,7 +389,8 @@ export function useCloudAuth() {
             setDisplayName(metaName);
           }
 
-          await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
+          void loadShopsForUser(summary);
+          void checkSaasAdmin(summary);
         } else if (navigator.onLine && !readCachedUser()) {
           // Aucune session active ni en cache
           setUser(null);
@@ -396,6 +401,7 @@ export function useCloudAuth() {
         // Hors-ligne : on garde le cache local sans déconnecter l'utilisateur
       })
       .finally(() => {
+        window.clearTimeout(sessionTimeout);
         if (mounted) setAuthLoading(false);
       });
 
@@ -571,7 +577,6 @@ export function useCloudAuth() {
   const signIn = useCallback(
     async (email: string, password: string) => {
       if (!supabase) return { error: 'Supabase non configuré.' };
-      setShopsLoading(true);
       try {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -591,8 +596,8 @@ export function useCloudAuth() {
           if (metaName) setDisplayName(metaName);
           setUser(summary);
           saveCachedUser(summary);
-          // Charger les boutiques AVANT de rendre la main pour atterrir direct sur le tableau de bord !
-          await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
+          void checkSaasAdmin(summary);
+          await loadShopsForUser(summary);
         }
         return { error: null };
       } catch {
