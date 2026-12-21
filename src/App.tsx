@@ -204,9 +204,13 @@ export function App() {
   const activeCurrency = normalizeCurrency(data.settings.currency);
 
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
+    if (!auth.isOwner) {
+      notify('La modification de la devise est réservée au propriétaire.', 'error');
+      return;
+    }
     if (nextCurrency === activeCurrency) return;
     store.updateSettings({ currency: nextCurrency });
-    if (auth.activeShop && auth.isOwner) {
+    if (auth.activeShop) {
       auth.updateShopCurrency(auth.activeShop.id, nextCurrency);
     }
     notify(
@@ -483,11 +487,16 @@ export function App() {
                 className="currency-switch"
                 role="group"
                 aria-label="Changer la devise (1 $HT = 5 HTG)"
-                title="Basculer entre Gourdes (HTG) et Dollars HT ($HT) — 1 $HT = 5 HTG"
+                title={
+                  auth.isOwner
+                    ? 'Basculer entre Gourdes (HTG) et Dollars HT ($HT) — 1 $HT = 5 HTG'
+                    : 'Devise définie par le propriétaire'
+                }
               >
                 <button
                   type="button"
                   className={`currency-switch-btn ${activeCurrency === 'HTG' ? 'active' : ''}`}
+                  aria-disabled={!auth.isOwner}
                   onClick={() => handleChangeCurrency('HTG')}
                 >
                   HTG
@@ -495,6 +504,7 @@ export function App() {
                 <button
                   type="button"
                   className={`currency-switch-btn ${activeCurrency === '$HT' ? 'active' : ''}`}
+                  aria-disabled={!auth.isOwner}
                   onClick={() => handleChangeCurrency('$HT')}
                 >
                   $HT
@@ -515,7 +525,7 @@ export function App() {
         </header>
 
         {/* Menu ☰ (Tableau de bord, Abonnement, Gestion du compte, Assistance, Déconnexion) */}
-        {showMainMenu && (
+        {showMainMenu && auth.isAdmin && (
           <div className="menu-backdrop" onClick={() => setShowMainMenu(false)}>
             <div
               className="menu-dropdown"
@@ -998,14 +1008,22 @@ export function App() {
           <button
             type="button"
             className={`nav-item ${
-              showMainMenu ||
+              (auth.isAdmin && showMainMenu) ||
               ['dashboard', 'subscription', 'account', 'support', 'settings'].includes(activeTab)
                 ? 'active'
                 : ''
             }`}
             aria-label="Ouvrir le menu"
-            aria-expanded={showMainMenu}
-            onClick={() => setShowMainMenu((v) => !v)}
+            aria-expanded={auth.isAdmin ? showMainMenu : false}
+            aria-disabled={!auth.isAdmin}
+            onClick={() => {
+              if (!auth.isAdmin) {
+                setShowMainMenu(false);
+                notify("Accès réservé à l'administrateur.", 'error');
+                return;
+              }
+              setShowMainMenu((v) => !v);
+            }}
           >
             <Menu size={20} />
             <span>Menu</span>

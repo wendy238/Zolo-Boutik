@@ -419,7 +419,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               className={`seg-btn ${normalizeCurrency(settings.currency) === 'HTG' ? 'active' : ''}`}
+              aria-disabled={!isOwner}
               onClick={() => {
+                if (!isOwner) {
+                  onNotify('La modification de la devise est réservée au propriétaire.');
+                  return;
+                }
                 onUpdateSettings({ currency: 'HTG' });
                 onNotify('Devise réglée sur Gourdes (HTG).');
               }}
@@ -429,7 +434,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               className={`seg-btn ${normalizeCurrency(settings.currency) === '$HT' ? 'active' : ''}`}
+              aria-disabled={!isOwner}
               onClick={() => {
+                if (!isOwner) {
+                  onNotify('La modification de la devise est réservée au propriétaire.');
+                  return;
+                }
                 onUpdateSettings({ currency: '$HT' });
                 onNotify('Devise réglée sur Dollars HT ($HT).');
               }}
