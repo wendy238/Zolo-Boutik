@@ -664,67 +664,71 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         )}
 
-        <div className="grid-2">
-          <button
-            type="button"
-            className={`btn btn-sm ${shopAction === 'create' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => {
-              setShopAction(shopAction === 'create' ? 'none' : 'create');
-              setErrorMsg(null);
-            }}
-          >
-            <Plus size={15} /> Nouvelle boutique
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${shopAction === 'join' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => {
-              setShopAction(shopAction === 'join' ? 'none' : 'join');
-              setErrorMsg(null);
-            }}
-          >
-            <KeyRound size={15} /> Rejoindre (code)
-          </button>
-        </div>
+        {shops.length === 0 && (
+          <>
+            <div className="grid-2">
+              <button
+                type="button"
+                className={`btn btn-sm ${shopAction === 'create' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setShopAction(shopAction === 'create' ? 'none' : 'create');
+                  setErrorMsg(null);
+                }}
+              >
+                <Plus size={15} /> Nouvelle boutique
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${shopAction === 'join' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setShopAction(shopAction === 'join' ? 'none' : 'join');
+                  setErrorMsg(null);
+                }}
+              >
+                <KeyRound size={15} /> Rejoindre (code)
+              </button>
+            </div>
 
-        {shopAction === 'create' && (
-          <form onSubmit={handleCreateShop} className="sub-card stack-xs">
-            <label className="field-label" htmlFor="settings-new-shop">
-              Nom de la nouvelle boutique
-            </label>
-            <input
-              id="settings-new-shop"
-              type="text"
-              className="input input-sm"
-              placeholder="Ex: Boutik Lakay 2…"
-              value={newShopName}
-              onChange={(e) => setNewShopName(e.target.value)}
-              required
-            />
-            <button type="submit" className="btn btn-primary btn-sm btn-full" disabled={busy}>
-              {busy ? 'Création…' : 'Créer la boutique'}
-            </button>
-          </form>
-        )}
+            {shopAction === 'create' && (
+              <form onSubmit={handleCreateShop} className="sub-card stack-xs">
+                <label className="field-label" htmlFor="settings-new-shop">
+                  Nom de la nouvelle boutique
+                </label>
+                <input
+                  id="settings-new-shop"
+                  type="text"
+                  className="input input-sm"
+                  placeholder="Ex: Boutik Lakay 2…"
+                  value={newShopName}
+                  onChange={(e) => setNewShopName(e.target.value)}
+                  required
+                />
+                <button type="submit" className="btn btn-primary btn-sm btn-full" disabled={busy}>
+                  {busy ? 'Création…' : 'Créer la boutique'}
+                </button>
+              </form>
+            )}
 
-        {shopAction === 'join' && (
-          <form onSubmit={handleJoinShop} className="sub-card stack-xs">
-            <label className="field-label" htmlFor="settings-join-code">
-              Code boutique (ex: ZOLO-4829)
-            </label>
-            <input
-              id="settings-join-code"
-              type="text"
-              className="input input-sm"
-              placeholder="ZOLO-XXXX"
-              value={inviteCodeInput}
-              onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-              required
-            />
-            <button type="submit" className="btn btn-primary btn-sm btn-full" disabled={busy}>
-              {busy ? 'Connexion…' : 'Rejoindre cette boutique'}
-            </button>
-          </form>
+            {shopAction === 'join' && (
+              <form onSubmit={handleJoinShop} className="sub-card stack-xs">
+                <label className="field-label" htmlFor="settings-join-code">
+                  Code boutique (ex: ZOLO-4829)
+                </label>
+                <input
+                  id="settings-join-code"
+                  type="text"
+                  className="input input-sm"
+                  placeholder="ZOLO-XXXX"
+                  value={inviteCodeInput}
+                  onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                  required
+                />
+                <button type="submit" className="btn btn-primary btn-sm btn-full" disabled={busy}>
+                  {busy ? 'Connexion…' : 'Rejoindre cette boutique'}
+                </button>
+              </form>
+            )}
+          </>
         )}
       </div>
 

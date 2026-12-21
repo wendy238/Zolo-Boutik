@@ -3125,6 +3125,37 @@ button {
   color: var(--danger);
 }
 
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap .input {
+  padding-right: 42px;
+}
+
+.password-eye-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.password-eye-btn:hover {
+  color: var(--text);
+  background: var(--surface-alt, #f1f5f9);
+}
+
 .menu-item.danger:hover {
   background: var(--danger-soft);
 }

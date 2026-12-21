@@ -58,6 +58,7 @@ interface SubscriptionInfoSummary {
 
 interface SubscriptionPageProps {
   activeShop: ShopInfo | null;
+  isOwner?: boolean;
   isSaasAdmin: boolean;
   currency: CurrencyCode;
   plans: SubscriptionPlan[];
@@ -72,6 +73,7 @@ interface SubscriptionPageProps {
 
 export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
   activeShop,
+  isOwner = false,
   isSaasAdmin,
   currency,
   plans,
@@ -272,23 +274,25 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
         </div>
 
         <div>
-          <span className="field-label">Moyen de paiement (passerelle Bazik)</span>
-          <div className="segmented-control">
-            <button
-              type="button"
-              className="seg-btn active"
-              disabled
-              style={{ opacity: 1, cursor: 'default' }}
-            >
-              <Smartphone size={14} /> MonCash uniquement
-            </button>
+          <span className="field-label">Moyen de paiement</span>
+          <div className="sub-card row-gap-xs">
+            <Smartphone size={15} className="text-primary" />
+            <span className="small">
+              Paiement sécurisé uniquement via <strong>MonCash</strong>
+            </span>
           </div>
         </div>
+
+        {!isOwner && (
+          <div className="alert-box warn">
+            Seul le propriétaire de la boutique peut payer ou renouveler l’abonnement.
+          </div>
+        )}
 
         {payError && <div className="alert-box danger">{payError}</div>}
         {payInfo && <div className="alert-box ok">{payInfo}</div>}
 
-        {selectedPlan && (
+        {selectedPlan && isOwner && (
           <button
             type="button"
             className="btn btn-primary btn-full btn-lg"
@@ -297,8 +301,8 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
           >
             <CheckCircle2 size={17} />
             {paying
-              ? 'Initialisation MonCash…'
-              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')} via MonCash`}
+              ? 'Initialisation…'
+              : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')}`}
           </button>
         )}
       </div>

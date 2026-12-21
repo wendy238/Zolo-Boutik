@@ -5,6 +5,8 @@ import {
   Cloud,
   CloudOff,
   Crown,
+  Eye,
+  EyeOff,
   KeyRound,
   LogIn,
   LogOut,
@@ -64,6 +66,9 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   const [authTab, setAuthTab] = useState<'login' | 'signup'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [nameInput, setNameInput] = useState(displayName);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -79,6 +84,9 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
     setAuthTab(initialMode);
     setErrorMsg(null);
     setInfoMsg(null);
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setConfirmPassword('');
   }, [initialMode, isOpen]);
 
   useEffect(() => {
@@ -93,6 +101,10 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+    if (authTab === 'signup' && password !== confirmPassword) {
+      setErrorMsg('Les deux mots de passe ne correspondent pas.');
+      return;
+    }
     setBusy(true);
     try {
       if (authTab === 'login') {
@@ -101,6 +113,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
         else {
           onNotify('Connecté à Zolo Boutik !');
           setPassword('');
+          setConfirmPassword('');
         }
       } else {
         const res = await onSignUp(email, password, nameInput);
@@ -110,9 +123,12 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
             'Compte créé ! Vérifie ta boîte mail pour confirmer, puis connecte-toi.',
           );
           setAuthTab('login');
+          setPassword('');
+          setConfirmPassword('');
         } else {
           onNotify('Compte Zolo Boutik créé !');
           setPassword('');
+          setConfirmPassword('');
         }
       }
     } finally {
@@ -285,17 +301,61 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <input
-                    id="auth-pass"
-                    type="password"
-                    className="input"
-                    placeholder="Minimum 6 caractères"
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  <div className="password-input-wrap">
+                    <input
+                      id="auth-pass"
+                      type={showPassword ? 'text' : 'password'}
+                      className="input"
+                      placeholder="Minimum 6 caractères"
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="password-eye-btn"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                      title={showPassword ? 'Masquer' : 'Afficher'}
+                    >
+                      {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
                 </div>
+
+                {authTab === 'signup' && (
+                  <div>
+                    <label className="field-label" htmlFor="auth-pass-confirm">
+                      Confirmer le mot de passe
+                    </label>
+                    <div className="password-input-wrap">
+                      <input
+                        id="auth-pass-confirm"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        className="input"
+                        placeholder="Retape le mot de passe"
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="password-eye-btn"
+                        onClick={() => setShowConfirmPassword((v) => !v)}
+                        aria-label={
+                          showConfirmPassword
+                            ? 'Masquer la confirmation du mot de passe'
+                            : 'Afficher la confirmation du mot de passe'
+                        }
+                        title={showConfirmPassword ? 'Masquer' : 'Afficher'}
+                      >
+                        {showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="submit"

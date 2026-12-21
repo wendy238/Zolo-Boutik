@@ -118,6 +118,13 @@ export function App() {
     }
   }, [auth.user, auth.activeShop]);
 
+  // Fermer automatiquement la fenêtre d'auth dès que l'utilisateur et sa boutique sont chargés
+  useEffect(() => {
+    if (auth.user && auth.activeShop) {
+      setShowAuthModal(false);
+    }
+  }, [auth.user, auth.activeShop]);
+
   // Ouvrir la console SaaS si l'URL passe à #saas-admin
   useEffect(() => {
     const onHash = () => {
@@ -728,6 +735,7 @@ export function App() {
           {activeTab === 'subscription' && (
             <SubscriptionPage
               activeShop={auth.activeShop}
+              isOwner={auth.isOwner}
               isSaasAdmin={auth.isSaasAdmin}
               currency={activeCurrency}
               plans={auth.plans}

@@ -36,15 +36,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return res.status(404).json({ error: 'Transaction introuvable.' });
     }
 
-    // Vérifier que l'utilisateur appartient à la boutique
-    const { data: membership } = await admin
-      .from('shop_members')
-      .select('role')
-      .eq('shop_id', tx.shop_id)
-      .eq('user_id', user.id)
-      .maybeSingle();
+    // Vérifier que l'utilisateur appartient à la boutique (membre ou créateur)
+    const [{ data: shop }, { data: membership }] = await Promise.all([
+      admin.from('shops').select('id, created_by').eq('id', tx.shop_id).maybeSingle(),
+      admin
+        .from('shop_members')
+        .select('role')
+        .eq('shop_id', tx.shop_id)
+        .eq('user_id', user.id)
+        .maybeSingle(),
+    ]);
 
-    if (!membership) {
+    if (!membership && shop?.created_by !== user.id) {
       return res.status(403).json({ error: 'Accès refusé.' });
     }
 

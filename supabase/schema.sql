@@ -428,6 +428,11 @@ begin
     raise exception 'Authentification requise';
   end if;
 
+  if exists (select 1 from public.shops where created_by = v_user_id)
+     or exists (select 1 from public.shop_members where user_id = v_user_id) then
+    raise exception 'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.';
+  end if;
+
   loop
     v_attempt := v_attempt + 1;
     v_code := 'ZOLO-' || upper(substr(md5(random()::text || clock_timestamp()::text), 1, 4));
@@ -727,6 +732,11 @@ begin
     raise exception 'Authentification requise';
   end if;
 
+  if exists (select 1 from public.shops where created_by = v_user_id)
+     or exists (select 1 from public.shop_members where user_id = v_user_id) then
+    raise exception 'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.';
+  end if;
+
   select * into v_shop
   from public.shops
   where upper(trim(invite_code)) = upper(trim(p_invite_code))
@@ -734,6 +744,11 @@ begin
 
   if v_shop.id is null then
     raise exception 'Code boutique introuvable. Vérifie le code (ex: ZOLO-4829).';
+  end if;
+
+  if exists (select 1 from public.shops where created_by = v_user_id and id <> v_shop.id)
+     or exists (select 1 from public.shop_members where user_id = v_user_id and shop_id <> v_shop.id) then
+    raise exception 'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.';
   end if;
 
   insert into public.shop_members (shop_id, user_id, display_name, role)
@@ -764,6 +779,11 @@ declare
 begin
   if v_user_id is null then
     raise exception 'Authentification requise';
+  end if;
+
+  if exists (select 1 from public.shops where created_by = v_user_id)
+     or exists (select 1 from public.shop_members where user_id = v_user_id) then
+    raise exception 'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.';
   end if;
 
   if not public.is_shop_owner(p_shop_id) then

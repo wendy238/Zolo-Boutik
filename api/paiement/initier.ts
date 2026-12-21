@@ -35,16 +35,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       });
     }
 
-    // Vérifier que l'utilisateur appartient bien à la boutique
-    const { data: membership } = await admin
-      .from('shop_members')
-      .select('role')
-      .eq('shop_id', shopId)
-      .eq('user_id', user.id)
-      .maybeSingle();
+    // Vérifier que l'utilisateur est bien le propriétaire de la boutique
+    const [{ data: shop }, { data: membership }] = await Promise.all([
+      admin.from('shops').select('id, created_by').eq('id', shopId).maybeSingle(),
+      admin
+        .from('shop_members')
+        .select('role')
+        .eq('shop_id', shopId)
+        .eq('user_id', user.id)
+        .maybeSingle(),
+    ]);
 
-    if (!membership) {
-      return res.status(403).json({ error: 'Accès non autorisé à cette boutique.' });
+    if (!shop) {
+      return res.status(404).json({ error: 'Boutique introuvable.' });
+    }
+
+    const isOwner = shop.created_by === user.id || membership?.role === 'owner';
+    if (!isOwner) {
+      return res.status(403).json({
+        error: 'Seul le propriétaire de la boutique peut effectuer un paiement d’abonnement.',
+      });
     }
 
     // Lire le tarif officiel côté serveur (ne jamais faire confiance au montant client)

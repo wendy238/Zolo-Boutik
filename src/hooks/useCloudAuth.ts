@@ -205,15 +205,17 @@ export function useCloudAuth() {
 
       setShopsLoading(true);
       const run = (async () => {
+        let loadedOk = false;
         try {
           let rows: Record<string, unknown>[] | null = null;
 
           // 1. RPC sécurisée get_my_shops() : retourne les boutiques où l'utilisateur est membre OU créateur
           const rpcRes = await supabase.rpc('get_my_shops');
-          if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+          if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
             rows = rpcRes.data as Record<string, unknown>[];
+            loadedOk = true;
           } else {
-            // 2. Fallback direct table shops (si schema.sql pas encore mis à jour)
+            // 2. Fallback direct table shops (si schema.sql pas encore mis à jour ou résultat vide)
             const fullRes = await supabase
               .from('shops')
               .select(
@@ -221,40 +223,72 @@ export function useCloudAuth() {
               )
               .order('created_at', { ascending: true });
 
-            if (!fullRes.error && fullRes.data) {
+            if (!fullRes.error && fullRes.data && fullRes.data.length > 0) {
               rows = fullRes.data as Record<string, unknown>[];
+              loadedOk = true;
             } else {
               const basicRes = await supabase
                 .from('shops')
                 .select('id, name, invite_code, currency, created_by')
                 .order('created_at', { ascending: true });
-              if (basicRes.error || !basicRes.data) {
-                console.error('Erreur chargement boutiques:', basicRes.error || fullRes.error);
-                return;
+              if (!basicRes.error && basicRes.data && basicRes.data.length > 0) {
+                rows = basicRes.data as Record<string, unknown>[];
+                loadedOk = true;
+              } else {
+                // 3. Fallback via shop_members (pour employés ou si RLS shops tarde)
+                const memRes = await supabase
+                  .from('shop_members')
+                  .select('shop_id')
+                  .eq('user_id', currentUser.id);
+
+                if (!memRes.error && memRes.data && memRes.data.length > 0) {
+                  const shopIds = memRes.data.map((m) => m.shop_id);
+                  const byIdsRes = await supabase
+                    .from('shops')
+                    .select('id, name, invite_code, currency, created_by')
+                    .in('id', shopIds);
+                  if (!byIdsRes.error && byIdsRes.data) {
+                    rows = byIdsRes.data as Record<string, unknown>[];
+                    loadedOk = true;
+                  }
+                } else if (!rpcRes.error || (!fullRes.error && !basicRes.error && !memRes.error)) {
+                  // Vraiment aucune boutique rattachée à ce compte
+                  rows = [];
+                  loadedOk = true;
+                } else {
+                  console.error(
+                    'Erreur chargement boutiques:',
+                    rpcRes.error || basicRes.error || fullRes.error || memRes.error,
+                  );
+                }
               }
-              rows = basicRes.data as Record<string, unknown>[];
             }
           }
 
-          const list: ShopInfo[] = rows.map((row) => ({
-            id: String(row.id),
-            name: String(row.name),
-            inviteCode: String(row.invite_code),
-            currency: normalizeCurrency((row.currency as string | undefined) || '$HT'),
-            createdBy: (row.created_by as string | null) ?? null,
-            plan: ((row.plan as ShopPlan) || 'free'),
-            status: ((row.status as ShopStatus) || 'active'),
-            subscriptionStatus: (row.subscription_status as SubscriptionStatus | undefined) || 'trial',
-            currentPlanId: (row.current_plan_id as string | null) ?? null,
-            trialStartedAt: (row.trial_started_at as string | null) ?? null,
-            trialEndsAt: (row.trial_ends_at as string | null) ?? null,
-            subscriptionStartsAt: (row.subscription_starts_at as string | null) ?? null,
-            subscriptionExpiresAt: (row.subscription_expires_at as string | null) ?? null,
-          }));
+          if (rows !== null) {
+            const list: ShopInfo[] = rows.map((row) => ({
+              id: String(row.id),
+              name: String(row.name),
+              inviteCode: String(row.invite_code ?? ''),
+              currency: normalizeCurrency((row.currency as string | undefined) || '$HT'),
+              createdBy: (row.created_by as string | null) ?? null,
+              plan: ((row.plan as ShopPlan) || 'free'),
+              status: ((row.status as ShopStatus) || 'active'),
+              subscriptionStatus:
+                (row.subscription_status as SubscriptionStatus | undefined) || 'trial',
+              currentPlanId: (row.current_plan_id as string | null) ?? null,
+              trialStartedAt: (row.trial_started_at as string | null) ?? null,
+              trialEndsAt: (row.trial_ends_at as string | null) ?? null,
+              subscriptionStartsAt: (row.subscription_starts_at as string | null) ?? null,
+              subscriptionExpiresAt: (row.subscription_expires_at as string | null) ?? null,
+            }));
 
-          persistShops(list);
+            persistShops(list);
+          }
         } finally {
-          setShopsResolvedForUserId(currentUser.id);
+          if (loadedOk) {
+            setShopsResolvedForUserId(currentUser.id);
+          }
           setShopsLoading(false);
           if (inflightShopsRef.current?.userId === currentUser.id) {
             inflightShopsRef.current = null;
@@ -603,6 +637,13 @@ export function useCloudAuth() {
   const createShop = useCallback(
     async (shopName: string, memberName: string) => {
       if (!supabase || !user) return { shop: null, error: 'Non connecté.' };
+      if (shops.length > 0) {
+        return {
+          shop: null,
+          error:
+            'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.',
+        };
+      }
       const cleanMember =
         memberName.trim() || displayName || user.email?.split('@')[0] || 'Membre';
       setDisplayName(cleanMember);
@@ -639,12 +680,19 @@ export function useCloudAuth() {
       loadMembers(created.id);
       return { shop: created, error: null };
     },
-    [user, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
+    [user, shops.length, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
   );
 
   const joinShop = useCallback(
     async (inviteCode: string, memberName: string) => {
       if (!supabase || !user) return { shop: null, error: 'Non connecté.' };
+      if (shops.length > 0) {
+        return {
+          shop: null,
+          error:
+            'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.',
+        };
+      }
       const cleanMember =
         memberName.trim() || displayName || user.email?.split('@')[0] || 'Membre';
       setDisplayName(cleanMember);
@@ -684,7 +732,7 @@ export function useCloudAuth() {
       loadMembers(joined.id);
       return { shop: joined, error: null };
     },
-    [user, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
+    [user, shops.length, displayName, setDisplayName, loadShopsForUser, selectShop, loadMembers],
   );
 
   const updateShopName = useCallback(
