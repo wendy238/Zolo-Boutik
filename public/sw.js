@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zolo-boutik-pwa-v4';
+const CACHE_NAME = 'zolo-boutik-pwa-v5';
 const CORE_ASSETS = [
   '/',
   '/index.html',

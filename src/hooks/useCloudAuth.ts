@@ -211,7 +211,7 @@ export function useCloudAuth() {
         let lastErrorMsg: string | null = null;
         try {
           const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Délai dépassé')), 15000),
+            setTimeout(() => reject(new Error('Délai dépassé')), 8000),
           );
 
           const fetchShops = async () => {
