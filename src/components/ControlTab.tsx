@@ -1,23 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Archive,
-  Banknote,
-  Calculator,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Info,
-  Minus,
-  Plus,
-  Printer,
-  Share2,
-  Trash2,
-} from 'lucide-react';
+import { Archive, Check } from 'lucide-react';
 import type {
-  BillDenomination,
   CurrentDayState,
   Product,
   ProductSummaryRow,
@@ -30,29 +13,18 @@ import {
   normalizeCurrency,
 } from '../utils/format';
 import {
-  BILL_DENOMINATIONS,
-  buildWhatsAppReport,
   computeDayTotals,
   sortSummaryRows,
-  sumBillCounts,
   type SortMode,
 } from '../utils/summary';
 import { CategoryIcon } from './CategoryIcon';
-import { CurrencyAmountInput } from './CurrencyAmountInput';
 
 interface ControlTabProps {
   currentDay: CurrentDayState;
   products: Product[];
   summaryRows: ProductSummaryRow[];
   settings: ShopSettings;
-  onSetOpeningCash: (amount: number) => void;
-  onSetCountedCash: (amount: number | null) => void;
-  onUpdateBillCount: (denom: BillDenomination, count: number) => void;
-  onResetBillCounts: () => void;
-  onAddExpense: (label: string, amount: number) => void;
-  onRemoveExpense: (id: string) => void;
   onToggleCheckedKey: (key: string) => void;
-  onSetNote: (note: string) => void;
   onSetDateKey: (dateKey: string) => void;
   onCloseDay: (carryOverStock: boolean) => void;
   onClearDaySales: () => void;
@@ -63,25 +35,13 @@ export const ControlTab: React.FC<ControlTabProps> = ({
   currentDay,
   summaryRows,
   settings,
-  onSetOpeningCash,
-  onSetCountedCash,
-  onUpdateBillCount,
-  onResetBillCounts,
-  onAddExpense,
-  onRemoveExpense,
   onToggleCheckedKey,
-  onSetNote,
   onSetDateKey,
   onCloseDay,
   onClearDaySales,
   onNotify,
 }) => {
   const [sortMode, setSortMode] = useState<SortMode>('alpha');
-  const [showBillCounter, setShowBillCounter] = useState(false);
-  const [showExpenseForm, setShowExpenseForm] = useState(false);
-  const [expenseLabel, setExpenseLabel] = useState('');
-  const [expenseAmountHTG, setExpenseAmountHTG] = useState<number | null>(null);
-
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [carryOverStock, setCarryOverStock] = useState(true);
 
@@ -102,69 +62,6 @@ export const ControlTab: React.FC<ControlTabProps> = ({
       sortedRows.filter((r) => currentDay.checkedSummaryKeys.includes(r.key)).length,
     [sortedRows, currentDay.checkedSummaryKeys],
   );
-
-  const billsTotal = useMemo(
-    () => sumBillCounts(currentDay.billCounts),
-    [currentDay.billCounts],
-  );
-
-  const handleAddExpense = (e: React.FormEvent) => {
-    e.preventDefault();
-    const val = expenseAmountHTG ?? 0;
-    if (!expenseLabel.trim() || val <= 0) return;
-    onAddExpense(expenseLabel.trim(), val);
-    setExpenseLabel('');
-    setExpenseAmountHTG(null);
-    setShowExpenseForm(false);
-  };
-
-  const getReportText = () =>
-    buildWhatsAppReport({
-      dateKey: currentDay.dateKey,
-      settings,
-      summaryRows,
-      openingCash: currentDay.openingCash,
-      expenses: currentDay.expenses,
-      countedCash: currentDay.countedCash,
-      note: currentDay.note,
-    });
-
-  const handleCopyWhatsApp = async () => {
-    const text = getReportText();
-    try {
-      await navigator.clipboard.writeText(text);
-      onNotify('Bilan copié ! Tu peux le coller dans WhatsApp.');
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      onNotify('Bilan copié pour WhatsApp !');
-    }
-  };
-
-  const handleNativeShare = async () => {
-    const text = getReportText();
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `Contrôle ${formatDateFr(currentDay.dateKey)}`,
-          text,
-        });
-        return;
-      } catch {
-        // Utilisateur a annulé
-      }
-    }
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
 
   return (
     <div className="stack-md">
@@ -299,279 +196,12 @@ export const ControlTab: React.FC<ControlTabProps> = ({
         )}
       </div>
 
-      {/* SECTION 2 : CONTRÔLE DE CAISSE */}
+      {/* SECTION 2 : CLÔTURE DE LA JOURNÉE */}
       <div className="card stack-sm">
-        <div className="row-between">
-          <h2 className="section-title">
-            <Banknote size={18} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-            Contrôle de caisse
-          </h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setShowExpenseForm((v) => !v)}
-          >
-            <Plus size={14} /> Sortie / Dépense
-          </button>
-        </div>
-
-        <div className="cash-line">
-          <label htmlFor="opening-cash">Fond de caisse (départ)</label>
-          <CurrencyAmountInput
-            id="opening-cash"
-            valueHTG={currentDay.openingCash}
-            onChangeHTG={(val) => onSetOpeningCash(val ?? 0)}
-            defaultCurrency={currency}
-            inputClassName="input input-sm cash-num"
-            placeholder="0"
-            min={0}
-            emptyWhenZero
-            className="cash-currency-control"
-          />
-        </div>
-
-        <div className="cash-line">
-          <span>+ Total ventes du jour</span>
-          <strong className="text-primary">+{formatMoney(totals.totalSales, currency)}</strong>
-        </div>
-
-        {showExpenseForm && (
-          <form onSubmit={handleAddExpense} className="expense-form">
-            <input
-              type="text"
-              className="input input-sm flex-1"
-              placeholder="Motif (ex: Glace, Patron, Monnaie…)"
-              value={expenseLabel}
-              onChange={(e) => setExpenseLabel(e.target.value)}
-              required
-            />
-            <CurrencyAmountInput
-              valueHTG={expenseAmountHTG}
-              onChangeHTG={setExpenseAmountHTG}
-              defaultCurrency={currency}
-              inputClassName="input input-sm expense-num"
-              min={0}
-              required
-              showEquivalent={false}
-            />
-            <button type="submit" className="btn btn-primary btn-sm">
-              OK
-            </button>
-          </form>
-        )}
-
-        {currentDay.expenses.length > 0 && (
-          <div className="expense-list">
-            <div className="cash-line">
-              <span>- Sorties / Dépenses</span>
-              <strong className="text-danger">
-                -{formatMoney(totals.totalExpenses, currency)}
-              </strong>
-            </div>
-            {currentDay.expenses.map((exp) => (
-              <div key={exp.id} className="expense-item">
-                <span className="muted small">↳ {exp.label}</span>
-                <div className="row-gap-xs">
-                  <span className="small">-{formatMoney(exp.amount, currency)}</span>
-                  <button
-                    type="button"
-                    className="icon-btn danger"
-                    onClick={() => onRemoveExpense(exp.id)}
-                    aria-label="Supprimer dépense"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="cash-expected-box">
-          <span>= Attendu en caisse</span>
-          <div className="cash-expected-values">
-            <strong>{formatMoney(totals.expectedCash, currency)}</strong>
-          </div>
-        </div>
-
-        {/* Argent réellement compté */}
-        <div className="cash-line" style={{ marginTop: 4 }}>
-          <label htmlFor="counted-cash">
-            <strong>Argent compté en caisse</strong>
-          </label>
-          <CurrencyAmountInput
-            id="counted-cash"
-            valueHTG={currentDay.countedCash}
-            onChangeHTG={onSetCountedCash}
-            defaultCurrency={currency}
-            inputClassName="input cash-num strong-input"
-            placeholder="Saisir…"
-            min={0}
-            className="cash-currency-control"
-          />
-        </div>
-
-        {/* Compteur de billets HTG */}
-        <button
-          type="button"
-          className="bill-toggle-btn"
-          onClick={() => setShowBillCounter((v) => !v)}
-        >
-          <span className="row-gap-xs">
-            <Calculator size={15} />
-            <span>Compteur de billets HTG (1000, 500, 250, 100…)</span>
-          </span>
-          {showBillCounter ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
-
-        {showBillCounter && (
-          <div className="bill-counter-box">
-            <div className="bill-grid">
-              {BILL_DENOMINATIONS.map((denom) => {
-                const count = currentDay.billCounts[denom] || 0;
-                return (
-                  <div key={denom} className="bill-row">
-                    <div className="bill-denom">
-                      <span>{denom} G</span>
-                      {currency === '$HT' && (
-                        <small>{formatMoney(denom, '$HT')}</small>
-                      )}
-                    </div>
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateBillCount(denom, Math.max(0, count - 1))}
-                        aria-label={`Moins ${denom} G`}
-                      >
-                        <Minus size={13} />
-                      </button>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        className="bill-input"
-                        value={count === 0 ? '' : count}
-                        placeholder="0"
-                        onChange={(e) =>
-                          onUpdateBillCount(denom, parseInt(e.target.value, 10) || 0)
-                        }
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onUpdateBillCount(denom, count + 1)}
-                        aria-label={`Plus ${denom} G`}
-                      >
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                    <span className="bill-sub">
-                      {formatMoney(denom * count, currency, currency === '$HT')}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="row-between" style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={onResetBillCounts}
-              >
-                Remettre à 0
-              </button>
-              <strong>Total billets : {formatMoney(billsTotal, currency)}</strong>
-            </div>
-          </div>
-        )}
-
-        {/* VERDICT CAISSE */}
-        {totals.cashDifference !== null && (
-          <div
-            className={`cash-verdict ${
-              Math.abs(totals.cashDifference) < 0.01
-                ? 'exact'
-                : totals.cashDifference < 0
-                  ? 'short'
-                  : 'over'
-            }`}
-          >
-            {Math.abs(totals.cashDifference) < 0.01 ? (
-              <>
-                <CheckCircle2 size={20} />
-                <div>
-                  <strong>Caisse exacte ! (0 {currency} d'écart)</strong>
-                  <div className="tiny">Tout correspond parfaitement, aucun écart détecté.</div>
-                </div>
-              </>
-            ) : totals.cashDifference < 0 ? (
-              <>
-                <AlertTriangle size={20} />
-                <div>
-                  <strong>
-                    Manquant de {formatMoney(Math.abs(totals.cashDifference), currency)}
-                  </strong>
-                  <div className="tiny">
-                    Vérifie s'il y a une dépense non notée ou une monnaie rendue en trop.
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <Info size={20} />
-                <div>
-                  <strong>Surplus de +{formatMoney(totals.cashDifference, currency)}</strong>
-                  <div className="tiny">
-                    Il y a un peu plus en caisse — peut-être une vente oubliée sur la liste ?
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Note libre */}
-        <div>
-          <label className="field-label" htmlFor="day-note">
-            Note / Remarque (optionnel)
-          </label>
-          <input
-            id="day-note"
-            type="text"
-            className="input input-sm"
-            placeholder={
-              currency === '$HT'
-                ? 'Ex: Livraison Cola attendue demain, crédit client Jean 20 $HT…'
-                : 'Ex: Livraison Cola attendue demain, crédit client Jean 100 HTG…'
-            }
-            value={currentDay.note}
-            onChange={(e) => onSetNote(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {/* SECTION 3 : PARTAGER & CLÔTURER */}
-      <div className="card stack-sm">
-        <h2 className="section-title">Partager & Terminer la journée</h2>
-
-        <div className="grid-2">
-          <button type="button" className="btn btn-whatsapp" onClick={handleNativeShare}>
-            <Share2 size={16} /> Envoyer WhatsApp
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={handleCopyWhatsApp}>
-            <Copy size={16} /> Copier le bilan
-          </button>
-        </div>
-
-        <button type="button" className="btn btn-outline btn-full" onClick={handlePrint}>
-          <Printer size={16} /> Imprimer / Enregistrer en PDF
-        </button>
-
-        <div className="divider" />
-
         <button
           type="button"
           className="btn btn-primary btn-full btn-lg"
-          disabled={currentDay.sales.length === 0 && currentDay.expenses.length === 0}
+          disabled={currentDay.sales.length === 0}
           onClick={() => setShowCloseModal(true)}
         >
           <Archive size={17} /> Clôturer la journée & Archiver

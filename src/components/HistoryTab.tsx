@@ -3,7 +3,6 @@ import {
   Calendar,
   ChevronRight,
   Copy,
-  FileText,
   Trash2,
   X,
 } from 'lucide-react';
@@ -92,25 +91,6 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                 <strong>{formatDateFr(rec.dateKey)}</strong>
                 <div className="muted tiny">
                   {rec.totalItems} articles • {rec.distinctProducts} produits
-                  {rec.cashDifference !== null && (
-                    <span
-                      className={
-                        Math.abs(rec.cashDifference) < 0.01
-                          ? 'text-primary'
-                          : rec.cashDifference < 0
-                            ? 'text-danger'
-                            : 'text-warn'
-                      }
-                    >
-                      {' '}
-                      •{' '}
-                      {Math.abs(rec.cashDifference) < 0.01
-                        ? 'Caisse exacte'
-                        : rec.cashDifference < 0
-                          ? `Manquant ${formatMoney(Math.abs(rec.cashDifference), currency)}`
-                          : `Surplus +${formatMoney(rec.cashDifference, currency)}`}
-                    </span>
-                  )}
                 </div>
               </div>
               <div className="history-card-right">
@@ -167,40 +147,6 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                   </div>
                 ))}
               </div>
-
-              <div className="cash-mini-summary">
-                <div className="row-between small">
-                  <span>Fond de caisse</span>
-                  <span>{formatMoney(selectedRecord.openingCash, currency)}</span>
-                </div>
-                <div className="row-between small">
-                  <span>Ventes</span>
-                  <span>+{formatMoney(selectedRecord.totalSales, currency)}</span>
-                </div>
-                {selectedRecord.totalExpenses > 0 && (
-                  <div className="row-between small">
-                    <span>Sorties / Dépenses</span>
-                    <span>-{formatMoney(selectedRecord.totalExpenses, currency)}</span>
-                  </div>
-                )}
-                <div className="row-between small">
-                  <strong>Attendu en caisse</strong>
-                  <strong>{formatMoney(selectedRecord.expectedCash, currency)}</strong>
-                </div>
-                {selectedRecord.countedCash !== null && (
-                  <div className="row-between small">
-                    <span>Compté en caisse</span>
-                    <strong>{formatMoney(selectedRecord.countedCash, currency)}</strong>
-                  </div>
-                )}
-              </div>
-
-              {selectedRecord.note && (
-                <p className="muted small row-gap-xs">
-                  <FileText size={14} />
-                  <span>{selectedRecord.note}</span>
-                </p>
-              )}
 
               <div className="row-gap">
                 <button

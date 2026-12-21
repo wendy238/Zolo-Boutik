@@ -469,17 +469,6 @@ export function App() {
                 <span className="today-total-label">Aujourd'hui</span>
                 <strong>{formatMoney(dayTotals.totalSales, activeCurrency)}</strong>
               </button>
-
-              <button
-                type="button"
-                className="menu-trigger-btn"
-                aria-label="Ouvrir le menu"
-                aria-expanded={showMainMenu}
-                onClick={() => setShowMainMenu((v) => !v)}
-                title="Menu"
-              >
-                <Menu size={20} />
-              </button>
             </div>
           </div>
         </header>
@@ -679,14 +668,7 @@ export function App() {
               products={data.products}
               summaryRows={summaryRows}
               settings={data.settings}
-              onSetOpeningCash={store.setOpeningCash}
-              onSetCountedCash={store.setCountedCash}
-              onUpdateBillCount={store.updateBillCount}
-              onResetBillCounts={store.resetBillCounts}
-              onAddExpense={store.addExpense}
-              onRemoveExpense={store.removeExpense}
               onToggleCheckedKey={store.toggleCheckedSummaryKey}
-              onSetNote={store.setDayNote}
               onSetDateKey={store.setDateKey}
               onCloseDay={(carryOver) => {
                 const rec = store.closeCurrentDay(carryOver);
@@ -916,12 +898,15 @@ export function App() {
           </div>
         )}
 
-        {/* Navigation inférieure mobile (4 onglets fixes) */}
+        {/* Navigation inférieure mobile (5 onglets fixes) */}
         <nav className="bottom-nav" aria-label="Navigation principale">
           <button
             type="button"
             className={`nav-item ${activeTab === 'sell' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sell')}
+            onClick={() => {
+              setShowMainMenu(false);
+              setActiveTab('sell');
+            }}
           >
             <ShoppingBag size={20} />
             <span>Vendre</span>
@@ -930,7 +915,10 @@ export function App() {
           <button
             type="button"
             className={`nav-item ${activeTab === 'control' ? 'active' : ''}`}
-            onClick={() => setActiveTab('control')}
+            onClick={() => {
+              setShowMainMenu(false);
+              setActiveTab('control');
+            }}
           >
             <div className="nav-icon-wrap">
               <ClipboardCheck size={20} />
@@ -944,7 +932,10 @@ export function App() {
           <button
             type="button"
             className={`nav-item ${activeTab === 'stock' ? 'active' : ''}`}
-            onClick={() => setActiveTab('stock')}
+            onClick={() => {
+              setShowMainMenu(false);
+              setActiveTab('stock');
+            }}
           >
             <Package size={20} />
             <span>Stock</span>
@@ -953,10 +944,29 @@ export function App() {
           <button
             type="button"
             className={`nav-item ${activeTab === 'history' ? 'active' : ''}`}
-            onClick={() => setActiveTab('history')}
+            onClick={() => {
+              setShowMainMenu(false);
+              setActiveTab('history');
+            }}
           >
             <History size={20} />
             <span>Historique</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${
+              showMainMenu ||
+              ['dashboard', 'subscription', 'account', 'support', 'settings'].includes(activeTab)
+                ? 'active'
+                : ''
+            }`}
+            aria-label="Ouvrir le menu"
+            aria-expanded={showMainMenu}
+            onClick={() => setShowMainMenu((v) => !v)}
+          >
+            <Menu size={20} />
+            <span>Menu</span>
           </button>
         </nav>
       </div>
