@@ -20,6 +20,26 @@ export function getSupabaseAdmin(): SupabaseClient {
   if (!url || !serviceKey) {
     throw new Error('Variables serveur SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquantes.');
   }
+
+  // Vérifier si une clé JWT "anon" a été renseignée par erreur à la place de "service_role"
+  const parts = serviceKey.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+        role?: string;
+      };
+      if (payload.role && payload.role !== 'service_role') {
+        throw new Error(
+          `SUPABASE_SERVICE_ROLE_KEY invalide sur le serveur : rôle "${payload.role}" détecté au lieu de "service_role".`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('SUPABASE_SERVICE_ROLE_KEY invalide')) {
+        throw err;
+      }
+    }
+  }
+
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

@@ -36,15 +36,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     // Vérifier que l'utilisateur est bien le propriétaire de la boutique
-    const [{ data: shop }, { data: membership }] = await Promise.all([
-      admin.from('shops').select('id, created_by').eq('id', shopId).maybeSingle(),
-      admin
-        .from('shop_members')
-        .select('role')
-        .eq('shop_id', shopId)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-    ]);
+    const [{ data: shop, error: shopErr }, { data: membership, error: memberErr }] =
+      await Promise.all([
+        admin.from('shops').select('id, created_by').eq('id', shopId).maybeSingle(),
+        admin
+          .from('shop_members')
+          .select('role')
+          .eq('shop_id', shopId)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
+
+    if (shopErr) {
+      return res.status(500).json({ error: `Erreur lecture boutique : ${shopErr.message}` });
+    }
+    if (memberErr) {
+      return res.status(500).json({ error: `Erreur lecture membre : ${memberErr.message}` });
+    }
 
     if (!shop) {
       return res.status(404).json({ error: 'Boutique introuvable.' });

@@ -66,7 +66,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
           <p className="landing-subtitle">
             Fini les feuilles mélangées et les calculs à la main. Enregistre chaque vente en 1
             clic, obtiens automatiquement ton bilan trié par produit et contrôle ta caisse en
-            Gourdes (HTG) et en Dollars HT ($HT, 1 $HT = 5 HTG) en toute sécurité.
+            toute sécurité.
           </p>
 
           <div className="landing-cta-row centered">
@@ -109,7 +109,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                   </div>
                   <div className="mock-total-pill">
                     <span>Aujourd'hui</span>
-                    <strong>4 650 HTG</strong>
+                    <strong>4 650</strong>
                   </div>
                 </div>
 
@@ -122,9 +122,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     </span>
                     <div className="mock-row-main">
                       <strong>Cola Couronne</strong>
-                      <span>12 × 75 G • Reste 12</span>
+                      <span>12 × 75 • Reste 12</span>
                     </div>
-                    <strong className="mock-amt">900 G</strong>
+                    <strong className="mock-amt">900</strong>
                   </div>
 
                   <div className="mock-row">
@@ -133,9 +133,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     </span>
                     <div className="mock-row-main">
                       <strong>Spaghetti (paquet)</strong>
-                      <span>6 × 125 G • Reste 14</span>
+                      <span>6 × 125 • Reste 14</span>
                     </div>
-                    <strong className="mock-amt">750 G</strong>
+                    <strong className="mock-amt">750</strong>
                   </div>
 
                   <div className="mock-row">
@@ -144,17 +144,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     </span>
                     <div className="mock-row-main">
                       <strong>Biscuit</strong>
-                      <span>10 × 35 G • Reste 20</span>
+                      <span>10 × 35 • Reste 20</span>
                     </div>
-                    <strong className="mock-amt">350 G</strong>
+                    <strong className="mock-amt">350</strong>
                   </div>
                 </div>
 
                 <div className="mock-verdict">
                   <CheckCircle2 size={16} />
                   <div style={{ textAlign: 'left' }}>
-                    <strong>Caisse exacte (0 HTG d'écart)</strong>
-                    <span>Billets vérifiés • Prêt à partager</span>
+                    <strong>Caisse exacte (aucun écart)</strong>
+                    <span>Caisse vérifiée • Prêt à partager</span>
                   </div>
                 </div>
 
@@ -206,11 +206,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <div className="feature-icon">
                 <Banknote size={20} />
               </div>
-              <h3>Double devise HTG & $HT + billets</h3>
+              <h3>Contrôle de caisse & écarts</h3>
               <p>
-                Affiche et encaisse en Gourdes (HTG) ou en Dollars HT ($HT, 1 $HT = 5 HTG), avec
-                compteur de billets intégré (1000, 500, 250, 100, 50, 25, 10, 5 G) et vérification
-                instantanée des écarts.
+                Suis ton fond de caisse et tes dépenses, puis compare facilement le montant compté
+                avec tes ventes enregistrées pour repérer le moindre écart en fin de journée.
               </p>
             </div>
 
@@ -242,12 +241,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <h3>Crée ton compte et ta boutique</h3>
               <p>
                 Inscris-toi en quelques secondes, nomme ta boutique et ajoute tes propres produits
-                avec leurs prix en Gourdes (HTG) ou en Dollars HT ($HT).
+                avec leurs prix et leur stock.
               </p>
             </div>
             <div className="step-card centered">
               <span className="step-num">02</span>
-              <h3>Encaisse en 1 tap</h3>
+              <h3>Enregistre en 1 tap</h3>
               <p>
                 À chaque client, touche simplement le produit vendu. Le stock et le total du jour
                 se mettent à jour tout seuls.
