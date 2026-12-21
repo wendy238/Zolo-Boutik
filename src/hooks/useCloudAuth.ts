@@ -401,7 +401,7 @@ export function useCloudAuth() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         setPasswordRecoveryMode(true);
       }
@@ -412,6 +412,8 @@ export function useCloudAuth() {
         setActiveShopId(null);
         setMembers([]);
         setIsSaasAdmin(false);
+        setShopsError(null);
+        setShopsLoading(false);
         setShopsResolvedForUserId(null);
         inflightShopsRef.current = null;
         saveCachedUser(null);
@@ -426,10 +428,16 @@ export function useCloudAuth() {
           id: session.user.id,
           email: session.user.email || '',
         };
-        setShopsLoading(true);
         setUser(summary);
         saveCachedUser(summary);
-        await Promise.all([loadShopsForUser(summary), checkSaasAdmin(summary)]);
+        // Ne jamais faire de requêtes Supabase (await) dans onAuthStateChange
+        // pour éviter le deadlock du verrou GoTrueClient v2 ; on délègue au useEffect ci-dessous.
+        setTimeout(() => {
+          if (mounted) {
+            void loadShopsForUser(summary);
+            void checkSaasAdmin(summary);
+          }
+        }, 0);
       }
     });
 
