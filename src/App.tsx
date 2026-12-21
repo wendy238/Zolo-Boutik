@@ -222,27 +222,9 @@ export function App() {
     (auth.user && !auth.activeShop && (auth.shopsLoading || (!auth.shopsResolved && !auth.shopsError)))
   ) {
     return (
-      <div className="splash-screen" style={{ padding: 20, gap: 12 }}>
+      <div className="splash-screen">
         <img src="/logo.png" alt="Zolo Boutik" className="splash-logo" />
         <span className="muted small">Chargement de ta boutique…</span>
-        {auth.user && (
-          <div className="row-gap-xs" style={{ marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => auth.refreshShops()}
-            >
-              <RefreshCw size={14} /> Réessayer
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => auth.signOut()}
-            >
-              <LogOut size={14} /> Déconnexion
-            </button>
-          </div>
-        )}
       </div>
     );
   }

@@ -211,71 +211,65 @@ export function useCloudAuth() {
         let lastErrorMsg: string | null = null;
         try {
           const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Délai dépassé')), 8000),
+            setTimeout(() => reject(new Error('Délai dépassé')), 15000),
           );
 
           const fetchShops = async () => {
             let rows: Record<string, unknown>[] | null = null;
 
-            // 1. RPC sécurisée get_my_shops() : retourne les boutiques où l'utilisateur est membre OU créateur
-            const rpcRes = await supabase!.rpc('get_my_shops');
-            if (rpcRes.error) {
-              lastErrorMsg = rpcRes.error.message;
-            }
-            if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
-              rows = rpcRes.data as Record<string, unknown>[];
-              loadedOk = true;
-            } else {
-              // 2. Fallback direct table shops (si schema.sql pas encore mis à jour ou résultat vide)
-              const fullRes = await supabase!
+            // Exécuter en parallèle (1 seul aller-retour réseau au lieu de 4-5 séquentiels)
+            const [rpcRes, fullRes, basicRes, memRes] = await Promise.all([
+              supabase!.rpc('get_my_shops'),
+              supabase!
                 .from('shops')
                 .select(
                   'id, name, invite_code, currency, created_by, plan, status, subscription_status, current_plan_id, trial_started_at, trial_ends_at, subscription_starts_at, subscription_expires_at',
                 )
-                .order('created_at', { ascending: true });
+                .order('created_at', { ascending: true }),
+              supabase!
+                .from('shops')
+                .select('id, name, invite_code, currency, created_by')
+                .order('created_at', { ascending: true }),
+              supabase!
+                .from('shop_members')
+                .select('shop_id')
+                .eq('user_id', currentUser.id),
+            ]);
 
-              if (!fullRes.error && fullRes.data && fullRes.data.length > 0) {
-                rows = fullRes.data as Record<string, unknown>[];
+            if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+              rows = rpcRes.data as Record<string, unknown>[];
+              loadedOk = true;
+            } else if (!fullRes.error && fullRes.data && fullRes.data.length > 0) {
+              rows = fullRes.data as Record<string, unknown>[];
+              loadedOk = true;
+            } else if (!basicRes.error && basicRes.data && basicRes.data.length > 0) {
+              rows = basicRes.data as Record<string, unknown>[];
+              loadedOk = true;
+            } else if (!memRes.error && memRes.data && memRes.data.length > 0) {
+              const shopIds = memRes.data.map((m) => m.shop_id);
+              const byIdsRes = await supabase!
+                .from('shops')
+                .select('id, name, invite_code, currency, created_by')
+                .in('id', shopIds);
+              if (!byIdsRes.error && byIdsRes.data) {
+                rows = byIdsRes.data as Record<string, unknown>[];
                 loadedOk = true;
-              } else {
-                if (fullRes.error) lastErrorMsg = fullRes.error.message;
-                const basicRes = await supabase!
-                  .from('shops')
-                  .select('id, name, invite_code, currency, created_by')
-                  .order('created_at', { ascending: true });
-                if (!basicRes.error && basicRes.data && basicRes.data.length > 0) {
-                  rows = basicRes.data as Record<string, unknown>[];
-                  loadedOk = true;
-                } else {
-                  if (basicRes.error) lastErrorMsg = basicRes.error.message;
-                  // 3. Fallback via shop_members (pour employés ou si RLS shops tarde)
-                  const memRes = await supabase!
-                    .from('shop_members')
-                    .select('shop_id')
-                    .eq('user_id', currentUser.id);
-
-                  if (memRes.error) lastErrorMsg = memRes.error.message;
-
-                  if (!memRes.error && memRes.data && memRes.data.length > 0) {
-                    const shopIds = memRes.data.map((m) => m.shop_id);
-                    const byIdsRes = await supabase!
-                      .from('shops')
-                      .select('id, name, invite_code, currency, created_by')
-                      .in('id', shopIds);
-                    if (!byIdsRes.error && byIdsRes.data) {
-                      rows = byIdsRes.data as Record<string, unknown>[];
-                      loadedOk = true;
-                    } else if (byIdsRes.error) {
-                      lastErrorMsg = byIdsRes.error.message;
-                    }
-                  } else if (!rpcRes.error || !basicRes.error || !memRes.error) {
-                    // Au moins une requête a réussi et retourne 0 boutique : nouveau compte sans boutique
-                    rows = [];
-                    loadedOk = true;
-                  }
-                }
+              } else if (byIdsRes.error) {
+                lastErrorMsg = byIdsRes.error.message;
               }
+            } else if (!rpcRes.error || !fullRes.error || !basicRes.error || !memRes.error) {
+              // Au moins une requête a réussi et retourne 0 boutique : nouveau compte sans boutique
+              rows = [];
+              loadedOk = true;
+            } else {
+              lastErrorMsg =
+                basicRes.error?.message ||
+                memRes.error?.message ||
+                fullRes.error?.message ||
+                rpcRes.error?.message ||
+                null;
             }
+
             return rows;
           };
 
