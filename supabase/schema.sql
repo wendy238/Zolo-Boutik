@@ -1198,3 +1198,39 @@ begin
   return v_shop;
 end;
 $$;
+
+-- ============================================================
+-- Droits (GRANT / REVOKE) explicites par rôle PostgreSQL
+-- ============================================================
+grant usage on schema public to anon, authenticated, service_role;
+
+-- Accès complet réservé au serveur (service_role)
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+-- Anon : uniquement lecture des formules d'abonnement publiques (jamais shops)
+revoke all on public.shops from anon;
+revoke all on public.shop_members from anon;
+revoke all on public.payment_transactions from anon;
+revoke all on public.subscription_audit_logs from anon;
+revoke all on public.shop_notifications from anon;
+revoke all on public.saas_admins from anon;
+grant select on public.subscription_plans to anon;
+
+-- Authenticated : droits minimaux protégés par RLS (chacun ne voit que sa boutique)
+grant select, update on public.shops to authenticated;
+grant select, update, delete on public.shop_members to authenticated;
+grant select on public.subscription_plans to authenticated;
+grant select on public.payment_transactions to authenticated;
+grant select on public.subscription_audit_logs to authenticated;
+grant select, update on public.shop_notifications to authenticated;
+grant select on public.saas_admins to authenticated;
+grant select, insert, update, delete on public.shop_products to authenticated;
+grant select, insert, update, delete on public.shop_sales to authenticated;
+grant select, insert, update, delete on public.shop_cash_days to authenticated;
+grant select, insert, update, delete on public.shop_closed_days to authenticated;
+
+-- Sécuriser l'activation de paiement : réservée au backend (service_role) uniquement
+revoke all on function public.activate_shop_subscription_from_payment(text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.activate_shop_subscription_from_payment(text, text, jsonb) to service_role;

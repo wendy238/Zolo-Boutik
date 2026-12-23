@@ -20,3 +20,22 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       },
     })
   : null;
+
+/**
+ * Retourne un access_token Supabase valide en rafraîchissant la session
+ * si le token en cache est expiré ou expire dans moins de 60 secondes.
+ */
+export async function getFreshAccessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  const session = data?.session;
+  if (!session?.access_token) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at - nowSec < 60) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    return refreshed?.session?.access_token ?? session.access_token;
+  }
+
+  return session.access_token;
+}

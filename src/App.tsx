@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppView, CurrencyCode } from './types';
-import { supabase } from './lib/supabase';
+import { getFreshAccessToken } from './lib/supabase';
 import { useCloudAuth } from './hooks/useCloudAuth';
 import { useBoutikStore } from './hooks/useBoutikStore';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -175,9 +175,11 @@ export function App() {
       setActiveTab('subscription');
       (async () => {
         try {
-          const sessionRes = supabase ? await supabase.auth.getSession() : null;
-          const token = sessionRes?.data?.session?.access_token;
-          if (!token) return;
+          const token = await getFreshAccessToken();
+          if (!token) {
+            notify('Session expirée. Reconnecte-toi pour vérifier le paiement.');
+            return;
+          }
           const res = await fetch('/api/paiement/verifier', {
             method: 'POST',
             headers: {

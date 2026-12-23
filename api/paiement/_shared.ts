@@ -21,7 +21,13 @@ export function getSupabaseAdmin(): SupabaseClient {
     throw new Error('Variables serveur SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY manquantes.');
   }
 
-  // Vérifier si une clé JWT "anon" a été renseignée par erreur à la place de "service_role"
+  // Vérifier si une clé publique ("sb_publishable_..." ou JWT "anon") a été renseignée par erreur à la place de "service_role"
+  if (serviceKey.startsWith('sb_publishable_')) {
+    throw new Error(
+      'SUPABASE_SERVICE_ROLE_KEY invalide sur le serveur : une clé publique "sb_publishable_..." a été détectée au lieu de la clé secrète "service_role" / "sb_secret_...".',
+    );
+  }
+
   const parts = serviceKey.split('.');
   if (parts.length === 3) {
     try {

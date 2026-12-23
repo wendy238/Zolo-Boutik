@@ -17,7 +17,7 @@ import {
   Sparkles,
   User as UserIcon,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { getFreshAccessToken } from '../lib/supabase';
 import type { AuthUserSummary } from '../hooks/useCloudAuth';
 import type {
   CurrencyCode,
@@ -115,8 +115,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
     setPaying(true);
 
     try {
-      const sessionRes = supabase ? await supabase.auth.getSession() : null;
-      const accessToken = sessionRes?.data?.session?.access_token;
+      const accessToken = await getFreshAccessToken();
       if (!accessToken) {
         setPayError('Session expirée. Reconnecte-toi pour effectuer un paiement.');
         return;
