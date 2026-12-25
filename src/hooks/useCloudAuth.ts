@@ -141,7 +141,10 @@ export function useCloudAuth() {
   );
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return window.location.hash.includes('type=recovery');
+    return (
+      window.location.hash.includes('type=recovery') ||
+      window.location.search.includes('type=recovery')
+    );
   });
   const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_SUBSCRIPTION_PLANS);
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
@@ -281,6 +284,9 @@ export function useCloudAuth() {
               name: String(row.name),
               inviteCode: String(row.invite_code ?? ''),
               currency: normalizeCurrency((row.currency as string | undefined) || '$HT'),
+              phone: typeof row.phone === 'string' ? row.phone : undefined,
+              address: typeof row.address === 'string' ? row.address : undefined,
+              shopType: typeof row.shop_type === 'string' ? row.shop_type : undefined,
               createdBy: (row.created_by as string | null) ?? null,
               plan: ((row.plan as ShopPlan) || 'free'),
               status: ((row.status as ShopStatus) || 'active'),
@@ -571,6 +577,43 @@ export function useCloudAuth() {
   const signIn = useCallback(
     async (email: string, password: string) => {
       if (!supabase) return { error: 'Supabase non configuré.' };
+      const cleanEmail = email.trim().toLowerCase();
+      const lockStorageKey = `zolo_boutik_login_lock_${cleanEmail}`;
+
+      // 1. Vérifier le verrouillage local (anti brute-force hors-ligne / immédiat)
+      try {
+        const rawLock = localStorage.getItem(lockStorageKey);
+        if (rawLock) {
+          const parsed = JSON.parse(rawLock) as { count?: number; lockedUntil?: number };
+          if (parsed.lockedUntil && parsed.lockedUntil > Date.now()) {
+            const waitSec = Math.max(1, Math.ceil((parsed.lockedUntil - Date.now()) / 1000));
+            return {
+              error: `Trop de tentatives de connexion. Réessaie dans ${waitSec} secondes.`,
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      // 2. Vérifier le verrouillage côté serveur (Supabase)
+      if (navigator.onLine) {
+        try {
+          const { data: rl } = await supabase.rpc('check_and_record_login_attempt', {
+            p_email: cleanEmail,
+            p_action: 'check',
+          });
+          if (rl && rl.allowed === false) {
+            const waitSec = Number(rl.retry_after_seconds) || 60;
+            return {
+              error: `Trop de tentatives de connexion. Réessaie dans ${waitSec} secondes.`,
+            };
+          }
+        } catch {
+          // ignore if RPC not yet deployed
+        }
+      }
+
       try {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -578,8 +621,61 @@ export function useCloudAuth() {
         });
         if (error) {
           setShopsLoading(false);
+          // Enregistrer l'échec localement + côté serveur
+          let localWaitSec = 0;
+          try {
+            const rawLock = localStorage.getItem(lockStorageKey);
+            const prev = rawLock ? (JSON.parse(rawLock) as { count?: number; updatedAt?: number }) : {};
+            const expired = !prev.updatedAt || Date.now() - prev.updatedAt > 30 * 60 * 1000;
+            const nextCount = expired ? 1 : (prev.count || 0) + 1;
+            const lockMs =
+              nextCount >= 10
+                ? 15 * 60 * 1000
+                : nextCount >= 8
+                  ? 5 * 60 * 1000
+                  : nextCount >= 5
+                    ? 60 * 1000
+                    : 0;
+            const lockedUntil = lockMs > 0 ? Date.now() + lockMs : 0;
+            if (lockMs > 0) localWaitSec = Math.ceil(lockMs / 1000);
+            localStorage.setItem(
+              lockStorageKey,
+              JSON.stringify({ count: nextCount, lockedUntil, updatedAt: Date.now() }),
+            );
+          } catch {
+            // ignore
+          }
+          if (navigator.onLine) {
+            try {
+              const { data: rlFail } = await supabase.rpc('check_and_record_login_attempt', {
+                p_email: cleanEmail,
+                p_action: 'fail',
+              });
+              if (rlFail && rlFail.allowed === false && Number(rlFail.retry_after_seconds) > 0) {
+                localWaitSec = Number(rlFail.retry_after_seconds);
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (localWaitSec > 0) {
+            return {
+              error: `Identifiants incorrects. Trop de tentatives : réessaie dans ${localWaitSec} secondes.`,
+            };
+          }
           return { error: error.message };
         }
+
+        localStorage.removeItem(lockStorageKey);
+        if (navigator.onLine) {
+          void Promise.resolve(
+            supabase.rpc('check_and_record_login_attempt', {
+              p_email: cleanEmail,
+              p_action: 'success',
+            }),
+          ).catch(() => {});
+        }
+
         if (data.user) {
           const summary: AuthUserSummary = {
             id: data.user.id,
@@ -634,7 +730,7 @@ export function useCloudAuth() {
   const requestPasswordReset = useCallback(async (email: string) => {
     if (!supabase) return { error: 'Supabase non configuré.' };
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+      redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/` : undefined,
     });
     if (error) return { error: error.message };
     return { error: null };
@@ -811,6 +907,59 @@ export function useCloudAuth() {
       if (supabase && navigator.onLine) {
         await supabase.from('shops').update({ currency: normalized }).eq('id', shopId);
       }
+    },
+    [shops, user?.id, activeShop?.id, members],
+  );
+
+  const updateShopDetails = useCallback(
+    async (
+      shopId: string,
+      details: { name?: string; phone?: string; address?: string; shopType?: string; displayName?: string },
+    ): Promise<{ error: string | null }> => {
+      const targetShop = shops.find((s) => s.id === shopId);
+      const isShopOwner =
+        Boolean(targetShop?.createdBy && user?.id && targetShop.createdBy === user.id) ||
+        (activeShop?.id === shopId && members.some((m) => m.userId === user?.id && m.role === 'owner'));
+      if (!isShopOwner) {
+        return { error: 'Action réservée au propriétaire.' };
+      }
+
+      const patch: Record<string, string> = {};
+      if (details.name !== undefined && details.name.trim()) patch.name = details.name.trim();
+      if (details.phone !== undefined) patch.phone = details.phone.trim();
+      if (details.address !== undefined) patch.address = details.address.trim();
+      if (details.shopType !== undefined) patch.shop_type = details.shopType.trim();
+
+      setShops((prev) => {
+        const next = prev.map((s) =>
+          s.id === shopId
+            ? {
+                ...s,
+                name: patch.name ?? s.name,
+                phone: patch.phone ?? s.phone,
+                address: patch.address ?? s.address,
+                shopType: patch.shop_type ?? s.shopType,
+              }
+            : s,
+        );
+        saveCachedShops(next);
+        return next;
+      });
+
+      if (supabase && navigator.onLine) {
+        if (Object.keys(patch).length > 0) {
+          const { error } = await supabase.from('shops').update(patch).eq('id', shopId);
+          if (error) return { error: error.message };
+        }
+        if (details.displayName !== undefined && details.displayName.trim() && user?.id) {
+          await supabase
+            .from('shop_members')
+            .update({ display_name: details.displayName.trim() })
+            .eq('shop_id', shopId)
+            .eq('user_id', user.id);
+        }
+      }
+      return { error: null };
     },
     [shops, user?.id, activeShop?.id, members],
   );
@@ -1017,6 +1166,7 @@ export function useCloudAuth() {
     joinShop,
     updateShopName,
     updateShopCurrency,
+    updateShopDetails,
     updateMemberRole,
     removeMember,
     regenerateInviteCode,

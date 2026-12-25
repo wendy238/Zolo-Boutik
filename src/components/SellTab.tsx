@@ -303,7 +303,7 @@ export const SellTab: React.FC<SellTabProps> = ({
                           {formatMoney(product.price, currency)}
                         </span>
                       </div>
-                      {remaining !== null && (
+                      {stockControlled && remaining !== null && (
                         <span
                           className={`stock-mini ${
                             isOut ? 'danger' : isLow ? 'warn' : ''

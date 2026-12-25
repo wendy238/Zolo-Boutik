@@ -59,6 +59,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const verified = await queryBazikTransactionStatus(refToVerify);
 
     if (verified.status === 'completed') {
+      const rawObj = (verified.raw as Record<string, unknown>) || {};
+      const rawData = (rawObj.data as Record<string, unknown> | undefined) || rawObj;
+      const paidAmount = Number(rawData.amount ?? rawData.gdes ?? tx.amount_htg);
+      if (!Number.isNaN(paidAmount) && paidAmount + 0.01 < Number(tx.amount_htg)) {
+        return res.status(400).json({ error: 'Montant payé inférieur au tarif de la formule.' });
+      }
+
       const { error: actErr } = await admin.rpc('activate_shop_subscription_from_payment', {
         p_tx_id: tx.id,
         p_gateway_reference: refToVerify,

@@ -63,7 +63,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
   onJoinShop,
   onNotify,
 }) => {
-  const [authTab, setAuthTab] = useState<'login' | 'signup'>(initialMode);
+  const [authTab, setAuthTab] = useState<'login' | 'signup' | 'reset'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -101,6 +101,21 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+    if (authTab === 'reset') {
+      setBusy(true);
+      try {
+        const res = await onRequestPasswordReset(email);
+        if (res.error) setErrorMsg(res.error);
+        else {
+          setInfoMsg(
+            'Email de réinitialisation envoyé ! Vérifie ta boîte mail (et les spams), puis clique sur le lien temporaire pour créer un nouveau mot de passe.',
+          );
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (authTab === 'signup' && password !== confirmPassword) {
       setErrorMsg('Les deux mots de passe ne correspondent pas.');
       return;
@@ -272,7 +287,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                 <div>
                   <div className="row-between">
                     <label className="field-label" htmlFor="auth-pass">
-                      Mot de passe
+                      {authTab === 'reset' ? '' : 'Mot de passe'}
                     </label>
                     {authTab === 'login' && (
                       <button
@@ -280,27 +295,17 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                         className="btn btn-ghost btn-sm"
                         style={{ padding: '0 2px', fontSize: 12, marginBottom: 4 }}
                         disabled={busy}
-                        onClick={async () => {
+                        onClick={() => {
                           setErrorMsg(null);
                           setInfoMsg(null);
-                          if (!email.trim()) {
-                            setErrorMsg("Entre d'abord ton adresse email ci-dessus.");
-                            return;
-                          }
-                          setBusy(true);
-                          const res = await onRequestPasswordReset(email);
-                          setBusy(false);
-                          if (res.error) setErrorMsg(res.error);
-                          else
-                            setInfoMsg(
-                              'Email de réinitialisation envoyé ! Vérifie ta boîte mail (et les spams) puis clique sur le lien.',
-                            );
+                          setAuthTab('reset');
                         }}
                       >
                         Mot de passe oublié ?
                       </button>
                     )}
                   </div>
+                  {authTab !== 'reset' && (
                   <div className="password-input-wrap">
                     <input
                       id="auth-pass"
@@ -322,6 +327,7 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                       {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                     </button>
                   </div>
+                  )}
                 </div>
 
                 {authTab === 'signup' && (
@@ -365,10 +371,26 @@ export const ShopAuthModal: React.FC<ShopAuthModalProps> = ({
                   <Cloud size={17} />
                   {busy
                     ? 'Chargement…'
-                    : authTab === 'login'
-                      ? 'Se connecter'
-                      : 'Créer mon compte'}
+                    : authTab === 'reset'
+                      ? 'Envoyer le lien de réinitialisation'
+                      : authTab === 'login'
+                        ? 'Se connecter'
+                        : 'Créer mon compte'}
                 </button>
+
+                {authTab === 'reset' && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm btn-full"
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setInfoMsg(null);
+                      setAuthTab('login');
+                    }}
+                  >
+                    Retour à la connexion
+                  </button>
+                )}
               </form>
             </div>
           ) : (

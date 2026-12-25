@@ -105,7 +105,6 @@ export interface ShopSettings {
   shopName: string;
   sellerName: string;
   currency: CurrencyCode;
-  adminPin?: string;
   shopType?: string;
   shopPhone?: string;
   shopAddress?: string;
@@ -179,6 +178,9 @@ export interface ShopInfo {
   name: string;
   inviteCode: string;
   currency: CurrencyCode;
+  phone?: string;
+  address?: string;
+  shopType?: string;
   createdBy?: string | null;
   plan?: ShopPlan;
   status?: ShopStatus;
@@ -289,5 +291,4 @@ export type AppView =
   | TabId
   | 'dashboard'
   | 'subscription'
-  | 'account'
   | 'support';

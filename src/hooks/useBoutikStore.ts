@@ -13,7 +13,7 @@ import type {
   SyncStatus,
 } from '../types';
 import { supabase } from '../lib/supabase';
-import { generateId, getTodayKey, normalizeCurrency } from '../utils/format';
+import { generateId, getDateKeyInHaiti, getTodayKey, normalizeCurrency } from '../utils/format';
 import {
   computeDayTotals,
   computeProductSummary,
@@ -93,6 +93,21 @@ function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
     if (!parsed || typeof parsed !== 'object') return createInitialData(shop, sellerName);
 
     const base = createInitialData(shop, sellerName);
+    const todayKey = getTodayKey();
+    const storedDay = parsed.currentDay;
+    const isSameDay = !storedDay?.dateKey || storedDay.dateKey === todayKey;
+
+    if (!isSameDay && storedDay?.dateKey && Array.isArray(storedDay.sales) && storedDay.sales.length > 0) {
+      try {
+        localStorage.setItem(
+          `zolo_boutik_unclosed_${shop?.id ?? 'local'}_${storedDay.dateKey}`,
+          JSON.stringify(storedDay),
+        );
+      } catch {
+        // Ignorer si quota plein
+      }
+    }
+
     return {
       version: 1,
       settings: {
@@ -107,19 +122,22 @@ function loadStoredData(shop: ShopInfo | null, sellerName: string): BoutikData {
         },
       },
       products: Array.isArray(parsed.products) ? parsed.products : base.products,
-      currentDay: {
-        ...createFreshDay(),
-        ...(parsed.currentDay || {}),
-        billCounts: {
-          ...createEmptyBillCounts(),
-          ...(parsed.currentDay?.billCounts || {}),
-        },
-        sales: Array.isArray(parsed.currentDay?.sales) ? parsed.currentDay.sales : [],
-        expenses: Array.isArray(parsed.currentDay?.expenses) ? parsed.currentDay.expenses : [],
-        checkedSummaryKeys: Array.isArray(parsed.currentDay?.checkedSummaryKeys)
-          ? parsed.currentDay.checkedSummaryKeys
-          : [],
-      },
+      currentDay: isSameDay
+        ? {
+            ...createFreshDay(todayKey),
+            ...(storedDay || {}),
+            dateKey: todayKey,
+            billCounts: {
+              ...createEmptyBillCounts(),
+              ...(storedDay?.billCounts || {}),
+            },
+            sales: Array.isArray(storedDay?.sales) ? storedDay.sales : [],
+            expenses: Array.isArray(storedDay?.expenses) ? storedDay.expenses : [],
+            checkedSummaryKeys: Array.isArray(storedDay?.checkedSummaryKeys)
+              ? storedDay.checkedSummaryKeys
+              : [],
+          }
+        : createFreshDay(todayKey, Number(storedDay?.openingCash) || 0),
       history: Array.isArray(parsed.history) ? parsed.history : [],
     };
   } catch {
@@ -155,6 +173,30 @@ export function useBoutikStore({
   const dataRef = useRef(data);
   dataRef.current = data;
   const cashSyncTimer = useRef<number | null>(null);
+  const manualDateKeyRef = useRef<string | null>(null);
+  const repairedShopRef = useRef<string | null>(null);
+
+  const triggerAutoBackup = useCallback(
+    (reason: string) => {
+      try {
+        localStorage.setItem(
+          `zolo_boutik_auto_backup_${shopId ?? 'local'}`,
+          JSON.stringify({ savedAt: new Date().toISOString(), reason, data: dataRef.current }),
+        );
+      } catch {
+        // Ignorer si quota plein
+      }
+      if (supabase && shopId && navigator.onLine) {
+        void Promise.resolve(
+          supabase.rpc('create_shop_backup', {
+            p_shop_id: shopId,
+            p_reason: reason,
+          }),
+        ).catch(() => {});
+      }
+    },
+    [shopId],
+  );
 
   // Recharger le cache local quand on change de boutique
   useEffect(() => {
@@ -419,19 +461,26 @@ export function useBoutikStore({
       }
       if (snap.currentDay.sales.length > 0) {
         await supabase.from('shop_sales').upsert(
-          snap.currentDay.sales.map((s) => ({
-            id: s.id,
-            shop_id: shopId,
-            date_key: snap.currentDay.dateKey,
-            product_id: s.productId,
-            product_name: s.productName,
-            category: s.category,
-            unit_price: s.unitPrice,
-            quantity: s.quantity,
-            sold_by: s.soldBy || '',
-            source: s.source,
-            created_at: s.timestamp,
-          })),
+          snap.currentDay.sales.map((s) => {
+            const parsedTs = s.timestamp ? new Date(s.timestamp) : null;
+            const trueDateKey =
+              parsedTs && !Number.isNaN(parsedTs.getTime())
+                ? getDateKeyInHaiti(parsedTs)
+                : snap.currentDay.dateKey;
+            return {
+              id: s.id,
+              shop_id: shopId,
+              date_key: trueDateKey,
+              product_id: s.productId,
+              product_name: s.productName,
+              category: s.category,
+              unit_price: s.unitPrice,
+              quantity: s.quantity,
+              sold_by: s.soldBy || '',
+              source: s.source,
+              created_at: s.timestamp,
+            };
+          }),
         );
       }
       await supabase.from('shop_cash_days').upsert({
@@ -464,9 +513,23 @@ export function useBoutikStore({
     }
   }, [shopId, pullFromCloud]);
 
-  // Chargement initial + abonnement Realtime + reprise connexion
+  // Chargement initial + abonnement Realtime + reprise connexion + réparation date + sauvegarde quotidienne
   useEffect(() => {
     if (!supabase || !shopId) return;
+
+    if (repairedShopRef.current !== shopId && navigator.onLine) {
+      repairedShopRef.current = shopId;
+      void Promise.resolve(supabase.rpc('repair_misdated_sales', { p_shop_id: shopId })).catch(
+        () => {},
+      );
+    }
+
+    const lastBackupKey = `zolo_boutik_last_backup_day_${shopId}`;
+    const todayKey = getTodayKey();
+    if (localStorage.getItem(lastBackupKey) !== todayKey && navigator.onLine) {
+      localStorage.setItem(lastBackupKey, todayKey);
+      triggerAutoBackup('daily_auto');
+    }
 
     // Si des ventes ont été saisies hors-ligne avant fermeture, on les pousse AVANT de lire le cloud !
     if (isShopDirty(shopId)) {
@@ -514,7 +577,55 @@ export function useBoutikStore({
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [shopId, pullFromCloud, flushOfflineChanges]);
+  }, [shopId, pullFromCloud, flushOfflineChanges, triggerAutoBackup]);
+
+  // Mise à jour automatique de la date (heure d'Haïti) à minuit ou au retour sur l'application
+  useEffect(() => {
+    const syncTodayDate = () => {
+      const todayKey = getTodayKey();
+      const currentKey = dataRef.current.currentDay.dateKey;
+      if (currentKey === todayKey) {
+        if (manualDateKeyRef.current && manualDateKeyRef.current !== todayKey) {
+          manualDateKeyRef.current = null;
+        }
+        return;
+      }
+      if (manualDateKeyRef.current === currentKey) return;
+
+      const prevDay = dataRef.current.currentDay;
+      if (prevDay.sales.length > 0) {
+        try {
+          localStorage.setItem(
+            `zolo_boutik_unclosed_${shopId ?? 'local'}_${prevDay.dateKey}`,
+            JSON.stringify(prevDay),
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      setData((prev) => ({
+        ...prev,
+        currentDay: createFreshDay(todayKey, prev.currentDay.openingCash),
+      }));
+      if (supabase && shopId && navigator.onLine) {
+        void pullFromCloud(todayKey);
+      }
+    };
+
+    syncTodayDate();
+    const timer = window.setInterval(syncTodayDate, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncTodayDate();
+    };
+    window.addEventListener('focus', syncTodayDate);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncTodayDate);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [shopId, pullFromCloud]);
 
   const vibrate = useCallback((ms = 15) => {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -534,6 +645,8 @@ export function useBoutikStore({
       overridePrice?: number,
     ): SaleEntry | null => {
       if (!guardWrite()) return null;
+      const nowIso = new Date().toISOString();
+      const saleDateKey = getTodayKey();
       const entry: SaleEntry = {
         id: generateId('sale'),
         productId: product.id,
@@ -541,20 +654,27 @@ export function useBoutikStore({
         category: product.category,
         unitPrice: overridePrice !== undefined && overridePrice > 0 ? overridePrice : product.price,
         quantity: Math.max(1, quantity),
-        timestamp: new Date().toISOString(),
+        timestamp: nowIso,
         source,
         soldBy: activeSeller,
       };
       vibrate(14);
-      const dateKey = dataRef.current.currentDay.dateKey;
-      setData((prev) => ({
-        ...prev,
-        currentDay: {
-          ...prev.currentDay,
-          sales: [entry, ...prev.currentDay.sales],
-        },
-      }));
-      upsertSaleCloud(entry, dateKey);
+      setData((prev) => {
+        const sameDay = prev.currentDay.dateKey === saleDateKey;
+        return {
+          ...prev,
+          currentDay: sameDay
+            ? {
+                ...prev.currentDay,
+                sales: [entry, ...prev.currentDay.sales],
+              }
+            : {
+                ...createFreshDay(saleDateKey, prev.currentDay.openingCash),
+                sales: [entry],
+              },
+        };
+      });
+      upsertSaleCloud(entry, saleDateKey);
       return entry;
     },
     [guardWrite, vibrate, activeSeller, upsertSaleCloud],
@@ -603,18 +723,26 @@ export function useBoutikStore({
           : null;
 
       vibrate(18);
-      const dateKey = dataRef.current.currentDay.dateKey;
-      setData((prev) => ({
-        ...prev,
-        products: newProduct ? [...prev.products, newProduct] : prev.products,
-        currentDay: {
-          ...prev.currentDay,
-          sales: [entry, ...prev.currentDay.sales],
-        },
-      }));
+      const saleDateKey = getTodayKey();
+      setData((prev) => {
+        const sameDay = prev.currentDay.dateKey === saleDateKey;
+        return {
+          ...prev,
+          products: newProduct ? [...prev.products, newProduct] : prev.products,
+          currentDay: sameDay
+            ? {
+                ...prev.currentDay,
+                sales: [entry, ...prev.currentDay.sales],
+              }
+            : {
+                ...createFreshDay(saleDateKey, prev.currentDay.openingCash),
+                sales: [entry],
+              },
+        };
+      });
 
       if (newProduct) upsertProductCloud(newProduct);
-      upsertSaleCloud(entry, dateKey);
+      upsertSaleCloud(entry, saleDateKey);
       return entry;
     },
     [guardWrite, vibrate, activeSeller, upsertProductCloud, upsertSaleCloud],
@@ -788,6 +916,7 @@ export function useBoutikStore({
 
   const setDateKey = useCallback(
     (dateKey: string) => {
+      manualDateKeyRef.current = dateKey === getTodayKey() ? null : dateKey;
       setData((prev) => ({
         ...prev,
         currentDay: { ...prev.currentDay, dateKey },
@@ -899,15 +1028,17 @@ export function useBoutikStore({
 
   const clearCatalog = useCallback(() => {
     if (!guardWrite()) return;
+    triggerAutoBackup('before_clear_catalog');
     setData((prev) => ({ ...prev, products: [] }));
     if (supabase && shopId && navigator.onLine) {
       supabase.from('shop_products').delete().eq('shop_id', shopId).then();
     }
-  }, [shopId]);
+  }, [guardWrite, shopId, triggerAutoBackup]);
 
   const closeCurrentDay = useCallback(
     (carryOverStock = true): ClosedDayRecord | null => {
       if (!guardWrite()) return null;
+      triggerAutoBackup('before_close_day');
       const prev = dataRef.current;
       const summaryRows = computeProductSummary(prev.currentDay.sales, prev.products);
       const totals = computeDayTotals(prev.currentDay, summaryRows);
@@ -1013,6 +1144,7 @@ export function useBoutikStore({
 
   const clearCurrentDaySales = useCallback(() => {
     if (!guardWrite()) return;
+    triggerAutoBackup('before_clear_sales');
     const dateKey = dataRef.current.currentDay.dateKey;
     setData((prev) => ({
       ...prev,
@@ -1035,6 +1167,7 @@ export function useBoutikStore({
   const deleteHistoryRecord = useCallback(
     (id: string) => {
       if (!guardWrite()) return;
+      triggerAutoBackup('before_delete_history');
       setData((prev) => ({
         ...prev,
         history: prev.history.filter((h) => h.id !== id),

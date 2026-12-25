@@ -109,19 +109,31 @@ export function formatHTG(amount: number, showCurrency = true): string {
   return formatMoney(amount, 'HTG', showCurrency);
 }
 
-export function getTodayKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+export const HAITI_TIMEZONE = 'America/Port-au-Prince';
+
+export function getDateKeyInHaiti(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: HAITI_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value ?? String(date.getUTCFullYear());
+  const m = parts.find((p) => p.type === 'month')?.value ?? String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = parts.find((p) => p.type === 'day')?.value ?? String(date.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function getTodayKey(): string {
+  return getDateKeyInHaiti(new Date());
 }
 
 export function formatDateFr(dateKey: string): string {
   const parts = dateKey.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return dateKey;
-  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
   return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: HAITI_TIMEZONE,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -133,6 +145,7 @@ export function formatTimeFr(iso: string): string {
   try {
     const d = new Date(iso);
     return new Intl.DateTimeFormat('fr-FR', {
+      timeZone: HAITI_TIMEZONE,
       hour: '2-digit',
       minute: '2-digit',
     }).format(d);

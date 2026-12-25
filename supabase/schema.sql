@@ -28,6 +28,10 @@ create table if not exists public.shops (
 alter table public.shops add column if not exists plan text not null default 'free';
 alter table public.shops add column if not exists status text not null default 'active';
 alter table public.shops add column if not exists admin_note text not null default '';
+alter table public.shops add column if not exists phone text not null default '';
+alter table public.shops add column if not exists address text not null default '';
+alter table public.shops add column if not exists shop_type text not null default 'Boutique / Mini-market';
+alter table public.shops add column if not exists settings jsonb not null default '{}'::jsonb;
 alter table public.shops add column if not exists subscription_status text not null default 'trial';
 alter table public.shops add column if not exists current_plan_id text;
 alter table public.shops add column if not exists trial_started_at timestamptz not null default now();
@@ -328,22 +332,66 @@ create policy "members_select_members" on public.shop_members
 
 drop policy if exists "members_update_self" on public.shop_members;
 create policy "members_update_self" on public.shop_members
-  for update using (user_id = auth.uid());
+  for update using (user_id = auth.uid())
+  with check (user_id = auth.uid());
 
 drop policy if exists "admins_update_members" on public.shop_members;
 create policy "admins_update_members" on public.shop_members
-  for update using (public.is_shop_admin(shop_id));
+  for update using (public.is_shop_owner(shop_id))
+  with check (public.is_shop_owner(shop_id));
 
 drop policy if exists "members_delete_self" on public.shop_members;
 create policy "members_delete_self" on public.shop_members
-  for delete using (user_id = auth.uid());
+  for delete using (user_id = auth.uid() and role <> 'owner');
 
 drop policy if exists "admins_delete_members" on public.shop_members;
 create policy "admins_delete_members" on public.shop_members
   for delete using (
-    public.is_shop_admin(shop_id)
+    public.is_shop_owner(shop_id)
     and user_id <> auth.uid()
+    and role <> 'owner'
   );
+
+-- Trigger de protection stricte sur shop_members (empêche toute élévation de rôle côté client)
+create or replace function public.guard_shop_members_changes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if current_user = 'authenticated' then
+    if TG_OP = 'UPDATE' then
+      if NEW.shop_id <> OLD.shop_id or NEW.user_id <> OLD.user_id then
+        raise exception 'Modification de boutique ou utilisateur interdite';
+      end if;
+      if NEW.role IS DISTINCT FROM OLD.role then
+        if not public.is_shop_owner(OLD.shop_id) then
+          raise exception 'Seul le propriétaire peut modifier le rôle d’un membre';
+        end if;
+        if OLD.role = 'owner' or NEW.role not in ('admin', 'member') then
+          raise exception 'Modification du rôle propriétaire interdite';
+        end if;
+      end if;
+      return NEW;
+    elsif TG_OP = 'DELETE' then
+      if OLD.role = 'owner' then
+        raise exception 'Impossible de supprimer le propriétaire de la boutique';
+      end if;
+      if OLD.user_id <> auth.uid() and not public.is_shop_owner(OLD.shop_id) then
+        raise exception 'Seul le propriétaire peut retirer un employé';
+      end if;
+      return OLD;
+    end if;
+  end if;
+  return coalesce(NEW, OLD);
+end;
+$$;
+
+drop trigger if exists trg_guard_shop_members on public.shop_members;
+create trigger trg_guard_shop_members
+  before update or delete on public.shop_members
+  for each row execute function public.guard_shop_members_changes();
 
 -- Policies : shop_products (lecture toujours autorisée, écriture bloquée si expiré)
 drop policy if exists "members_all_products" on public.shop_products;
@@ -403,7 +451,7 @@ create policy "members_update_closed_days" on public.shop_closed_days
   for update using (public.is_shop_member(shop_id) and public.is_shop_writable(shop_id));
 drop policy if exists "members_delete_closed_days" on public.shop_closed_days;
 create policy "members_delete_closed_days" on public.shop_closed_days
-  for delete using (public.is_shop_member(shop_id) and public.is_shop_writable(shop_id));
+  for delete using (public.is_shop_admin(shop_id) and public.is_shop_writable(shop_id));
 
 -- ============================================================
 -- Fonctions RPC : Créer une boutique / Rejoindre par Code Boutique
@@ -653,6 +701,9 @@ begin
     return v_shop;
   end if;
 
+  -- Sauvegarde automatique avant activation d'abonnement
+  perform public.create_shop_backup(v_tx.shop_id, 'before_payment_activation');
+
   select * into v_plan from public.subscription_plans where id = v_tx.plan_id;
   select * into v_shop from public.shops where id = v_tx.shop_id for update;
 
@@ -779,11 +830,6 @@ declare
 begin
   if v_user_id is null then
     raise exception 'Authentification requise';
-  end if;
-
-  if exists (select 1 from public.shops where created_by = v_user_id)
-     or exists (select 1 from public.shop_members where user_id = v_user_id) then
-    raise exception 'Ce compte est déjà rattaché à une boutique. Un compte ne peut appartenir qu’à une seule boutique.';
   end if;
 
   if not public.is_shop_owner(p_shop_id) then
@@ -1146,6 +1192,9 @@ begin
     raise exception 'Boutique introuvable';
   end if;
 
+  -- Sauvegarde automatique avant changement manuel d'abonnement
+  perform public.create_shop_backup(p_shop_id, 'before_saas_subscription_change');
+
   v_old_status := v_shop.subscription_status;
   v_old_exp := coalesce(v_shop.subscription_expires_at, v_shop.trial_ends_at);
   v_new_status := coalesce(nullif(trim(p_subscription_status), ''), v_shop.subscription_status);
@@ -1219,7 +1268,9 @@ revoke all on public.saas_admins from anon;
 grant select on public.subscription_plans to anon;
 
 -- Authenticated : droits minimaux protégés par RLS (chacun ne voit que sa boutique)
-grant select, update on public.shops to authenticated;
+revoke update on public.shops from authenticated;
+grant select on public.shops to authenticated;
+grant update (name, currency, phone, address, shop_type, settings) on public.shops to authenticated;
 grant select, update, delete on public.shop_members to authenticated;
 grant select on public.subscription_plans to authenticated;
 grant select on public.payment_transactions to authenticated;
@@ -1234,3 +1285,180 @@ grant select, insert, update, delete on public.shop_closed_days to authenticated
 -- Sécuriser l'activation de paiement : réservée au backend (service_role) uniquement
 revoke all on function public.activate_shop_subscription_from_payment(text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.activate_shop_subscription_from_payment(text, text, jsonb) to service_role;
+
+-- ============================================================
+-- 7. Sauvegardes automatiques (shop_backups) & Limitation tentatives de connexion
+-- ============================================================
+
+create table if not exists public.shop_backups (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  reason text not null default 'auto',
+  snapshot jsonb not null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_shop_backups_shop_date on public.shop_backups(shop_id, created_at desc);
+
+alter table public.shop_backups enable row level security;
+
+drop policy if exists "owners_select_backups" on public.shop_backups;
+create policy "owners_select_backups" on public.shop_backups
+  for select using (public.is_shop_owner(shop_id) or public.is_saas_admin());
+
+revoke all on public.shop_backups from anon;
+grant select on public.shop_backups to authenticated;
+
+create or replace function public.create_shop_backup(
+  p_shop_id uuid,
+  p_reason text default 'auto'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_backup_id uuid;
+  v_snapshot jsonb;
+begin
+  if current_user = 'authenticated' and not public.is_shop_member(p_shop_id) and not public.is_saas_admin() then
+    raise exception 'Accès refusé';
+  end if;
+
+  select jsonb_build_object(
+    'shop', (select to_jsonb(s) from public.shops s where s.id = p_shop_id),
+    'members', coalesce((select jsonb_agg(to_jsonb(m)) from public.shop_members m where m.shop_id = p_shop_id), '[]'::jsonb),
+    'products', coalesce((select jsonb_agg(to_jsonb(p)) from public.shop_products p where p.shop_id = p_shop_id), '[]'::jsonb),
+    'sales', coalesce((select jsonb_agg(to_jsonb(sa)) from public.shop_sales sa where sa.shop_id = p_shop_id), '[]'::jsonb),
+    'cash_days', coalesce((select jsonb_agg(to_jsonb(cd)) from public.shop_cash_days cd where cd.shop_id = p_shop_id), '[]'::jsonb),
+    'closed_days', coalesce((select jsonb_agg(to_jsonb(cl)) from public.shop_closed_days cl where cl.shop_id = p_shop_id), '[]'::jsonb)
+  ) into v_snapshot;
+
+  insert into public.shop_backups (shop_id, reason, snapshot, created_by)
+  values (p_shop_id, coalesce(nullif(trim(p_reason), ''), 'auto'), v_snapshot, auth.uid())
+  returning id into v_backup_id;
+
+  -- Conserver les 30 dernières sauvegardes par boutique
+  delete from public.shop_backups
+  where shop_id = p_shop_id
+    and id not in (
+      select id from public.shop_backups
+      where shop_id = p_shop_id
+      order by created_at desc
+      limit 30
+    );
+
+  return v_backup_id;
+end;
+$$;
+
+grant execute on function public.create_shop_backup(uuid, text) to authenticated, service_role;
+
+-- Réparation non-destructive des ventes enregistrées sous une mauvaise date (heure d'Haïti)
+create or replace function public.repair_misdated_sales(p_shop_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count integer := 0;
+begin
+  if not public.is_shop_member(p_shop_id) then
+    raise exception 'Accès refusé';
+  end if;
+
+  update public.shop_sales
+  set date_key = to_char(created_at at time zone 'America/Port-au-Prince', 'YYYY-MM-DD')
+  where shop_id = p_shop_id
+    and created_at is not null
+    and date_key <> to_char(created_at at time zone 'America/Port-au-Prince', 'YYYY-MM-DD');
+
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+grant execute on function public.repair_misdated_sales(uuid) to authenticated, service_role;
+
+-- Limitation des tentatives de connexion répétées (anti brute-force côté serveur)
+create table if not exists public.login_attempts (
+  email_key text primary key,
+  failed_count integer not null default 0,
+  locked_until timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+revoke all on public.login_attempts from anon, authenticated;
+
+create or replace function public.check_and_record_login_attempt(
+  p_email text,
+  p_action text default 'check'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_key text := lower(trim(coalesce(p_email, '')));
+  v_row public.login_attempts;
+  v_wait_sec integer := 0;
+  v_next_count integer;
+  v_lock_until timestamptz := null;
+begin
+  if v_key = '' then
+    return jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+  end if;
+
+  select * into v_row from public.login_attempts where email_key = v_key;
+
+  if p_action = 'success' then
+    delete from public.login_attempts where email_key = v_key;
+    return jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+  end if;
+
+  if p_action = 'check' then
+    if v_row.locked_until is not null and v_row.locked_until > now() then
+      v_wait_sec := greatest(1, ceil(extract(epoch from (v_row.locked_until - now())))::integer);
+      return jsonb_build_object('allowed', false, 'retry_after_seconds', v_wait_sec);
+    end if;
+    return jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+  end if;
+
+  if p_action = 'fail' then
+    if v_row.email_key is null or (v_row.updated_at < now() - interval '30 minutes') then
+      v_next_count := 1;
+    else
+      v_next_count := v_row.failed_count + 1;
+    end if;
+
+    if v_next_count >= 10 then
+      v_lock_until := now() + interval '15 minutes';
+    elsif v_next_count >= 8 then
+      v_lock_until := now() + interval '5 minutes';
+    elsif v_next_count >= 5 then
+      v_lock_until := now() + interval '60 seconds';
+    end if;
+
+    insert into public.login_attempts (email_key, failed_count, locked_until, updated_at)
+    values (v_key, v_next_count, v_lock_until, now())
+    on conflict (email_key) do update set
+      failed_count = excluded.failed_count,
+      locked_until = excluded.locked_until,
+      updated_at = now();
+
+    if v_lock_until is not null then
+      v_wait_sec := greatest(1, ceil(extract(epoch from (v_lock_until - now())))::integer);
+      return jsonb_build_object('allowed', false, 'retry_after_seconds', v_wait_sec, 'failed_count', v_next_count);
+    end if;
+    return jsonb_build_object('allowed', true, 'retry_after_seconds', 0, 'failed_count', v_next_count);
+  end if;
+
+  return jsonb_build_object('allowed', true, 'retry_after_seconds', 0);
+end;
+$$;
+
+grant execute on function public.check_and_record_login_attempt(text, text) to anon, authenticated, service_role;

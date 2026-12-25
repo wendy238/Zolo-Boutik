@@ -138,7 +138,11 @@ export const StockTab: React.FC<StockTabProps> = ({
     if (!name.trim() || numPrice < 0) return;
 
     const rawStock = parseInt(openingStock, 10);
-    const parsedStock = trackStock ? Math.max(0, Number.isNaN(rawStock) ? 0 : rawStock) : null;
+    const hasRestock = Boolean(editingProduct && editingProduct.restockedToday > 0);
+    const parsedStock =
+      trackStock && ((!Number.isNaN(rawStock) && rawStock > 0) || hasRestock)
+        ? Math.max(0, Number.isNaN(rawStock) ? 0 : rawStock)
+        : null;
     const rawThreshold = parseInt(lowThreshold, 10);
     const parsedThreshold = Math.max(0, Number.isNaN(rawThreshold) ? 0 : rawThreshold);
 
@@ -305,7 +309,7 @@ export const StockTab: React.FC<StockTabProps> = ({
                   </div>
                 </div>
 
-                {remaining !== null ? (
+                {stockControlled && remaining !== null ? (
                   <div className="stock-metrics-bar">
                     <span>
                       Départ : <strong>{product.openingStock}</strong>

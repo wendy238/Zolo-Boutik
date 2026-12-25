@@ -18,7 +18,6 @@ import {
   ShoppingBag,
   Smartphone,
   Undo2,
-  User as UserIcon,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -48,9 +47,6 @@ const AdminTab = lazy(() =>
 );
 const SettingsTab = lazy(() =>
   import('./components/SettingsTab').then((m) => ({ default: m.SettingsTab })),
-);
-const AccountPage = lazy(() =>
-  import('./components/MenuPages').then((m) => ({ default: m.AccountPage })),
 );
 const SubscriptionPage = lazy(() =>
   import('./components/MenuPages').then((m) => ({ default: m.SubscriptionPage })),
@@ -109,6 +105,7 @@ export function App() {
     () => localStorage.getItem(INSTALL_DISMISSED_KEY) === '1',
   );
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
   const [newPasswordBusy, setNewPasswordBusy] = useState(false);
   const [newPasswordError, setNewPasswordError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -131,6 +128,24 @@ export function App() {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeTab]);
+
+  // Synchroniser téléphone / adresse / type depuis le cloud quand la boutique active change
+  useEffect(() => {
+    if (!auth.activeShop) return;
+    const patch: Record<string, string> = {};
+    if (auth.activeShop.phone !== undefined && auth.activeShop.phone !== data.settings.shopPhone) {
+      patch.shopPhone = auth.activeShop.phone;
+    }
+    if (auth.activeShop.address !== undefined && auth.activeShop.address !== data.settings.shopAddress) {
+      patch.shopAddress = auth.activeShop.address;
+    }
+    if (auth.activeShop.shopType !== undefined && auth.activeShop.shopType !== data.settings.shopType) {
+      patch.shopType = auth.activeShop.shopType;
+    }
+    if (Object.keys(patch).length > 0) {
+      store.updateSettings(patch);
+    }
+  }, [auth.activeShop?.id, auth.activeShop?.phone, auth.activeShop?.address, auth.activeShop?.shopType]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fermer automatiquement la fenêtre auth dès que la boutique active est chargée
   useEffect(() => {
@@ -313,6 +328,10 @@ export function App() {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setNewPasswordError(null);
+                if (newPasswordInput !== confirmNewPasswordInput) {
+                  setNewPasswordError('Les deux mots de passe ne correspondent pas.');
+                  return;
+                }
                 setNewPasswordBusy(true);
                 const res = await auth.updatePassword(newPasswordInput);
                 setNewPasswordBusy(false);
@@ -320,6 +339,7 @@ export function App() {
                   setNewPasswordError(res.error);
                 } else {
                   setNewPasswordInput('');
+                  setConfirmNewPasswordInput('');
                   notify('Mot de passe mis à jour !');
                 }
               }}
@@ -338,6 +358,21 @@ export function App() {
                   onChange={(e) => setNewPasswordInput(e.target.value)}
                   required
                   autoFocus
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="recovery-confirm-pass">
+                  Confirmer le nouveau mot de passe
+                </label>
+                <input
+                  id="recovery-confirm-pass"
+                  type="password"
+                  className="input"
+                  minLength={6}
+                  placeholder="Retape le nouveau mot de passe"
+                  value={confirmNewPasswordInput}
+                  onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                  required
                 />
               </div>
               <button
@@ -593,19 +628,6 @@ export function App() {
 
               <button
                 type="button"
-                className={`menu-item ${activeTab === 'account' ? 'active' : ''}`}
-                role="menuitem"
-                onClick={() => {
-                  setActiveTab('account');
-                  setShowMainMenu(false);
-                }}
-              >
-                <UserIcon size={17} />
-                <span>Gestion du compte</span>
-              </button>
-
-              <button
-                type="button"
                 className={`menu-item ${activeTab === 'support' ? 'active' : ''}`}
                 role="menuitem"
                 onClick={() => {
@@ -842,8 +864,6 @@ export function App() {
               isSaasAdmin={auth.isSaasAdmin}
               currency={activeCurrency}
               plans={auth.plans}
-              transactions={auth.transactions}
-              auditLogs={auth.auditLogs}
               subscriptionInfo={auth.subscriptionInfo}
               onBack={() => setActiveTab('sell')}
               onRefreshSubscription={async () => {
@@ -851,30 +871,6 @@ export function App() {
                 await auth.refreshSubscription();
               }}
               onOpenSaasAdmin={() => setShowSaasConsole(true)}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'account' && (
-            <AccountPage
-              user={auth.user}
-              shops={auth.shops}
-              activeShop={auth.activeShop}
-              currentUserRole={auth.currentUserRole}
-              settings={data.settings}
-              syncStatus={syncStatus}
-              onBack={() => setActiveTab('sell')}
-              onSelectShop={auth.selectShop}
-              onUpdateSellerName={(name) => {
-                store.updateSettings({ sellerName: name });
-                auth.setDisplayName(name);
-              }}
-              onGoToSecurity={() => setActiveTab('settings')}
-              onSignOut={async () => {
-                await auth.signOut();
-                setActiveTab('sell');
-              }}
-              onNotify={notify}
             />
           )}
 
@@ -912,19 +908,12 @@ export function App() {
               onRegenerateInviteCode={auth.regenerateInviteCode}
               onRefreshMembers={auth.refreshMembers}
               onUpdatePassword={auth.updatePassword}
-              onOpenDashboard={() => setActiveTab('dashboard')}
               onOpenSaasAdmin={() => setShowSaasConsole(true)}
               onUpdateSettings={(patch) => {
                 if (!auth.isOwner) {
-                  // Un vendeur ne peut pas modifier les informations/configuration de la boutique
-                  const allowedPatch: Partial<typeof patch> = {};
-                  if (patch.sellerName !== undefined) allowedPatch.sellerName = patch.sellerName;
-                  if (patch.notifications !== undefined) allowedPatch.notifications = patch.notifications;
-                  if (Object.keys(allowedPatch).length > 0) {
-                    store.updateSettings(allowedPatch);
-                    if (allowedPatch.sellerName !== undefined) {
-                      auth.setDisplayName(allowedPatch.sellerName);
-                    }
+                  if (patch.sellerName !== undefined) {
+                    store.updateSettings({ sellerName: patch.sellerName });
+                    auth.setDisplayName(patch.sellerName);
                   }
                   return;
                 }
@@ -935,12 +924,31 @@ export function App() {
                 if (patch.currency && auth.activeShop) {
                   auth.updateShopCurrency(auth.activeShop.id, patch.currency);
                 }
+                if (patch.shopType !== undefined && auth.activeShop) {
+                  void auth.updateShopDetails(auth.activeShop.id, { shopType: patch.shopType });
+                }
                 if (patch.sellerName !== undefined) {
                   auth.setDisplayName(patch.sellerName);
                 }
               }}
-              onExportBackup={store.exportBackupJson}
-              onImportBackup={store.importBackupJson}
+              onSaveShopInfo={async (info) => {
+                store.updateSettings({
+                  shopName: info.shopName,
+                  sellerName: info.sellerName,
+                  shopPhone: info.shopPhone,
+                  shopAddress: info.shopAddress,
+                });
+                auth.setDisplayName(info.sellerName);
+                if (auth.activeShop) {
+                  return await auth.updateShopDetails(auth.activeShop.id, {
+                    name: info.shopName,
+                    phone: info.shopPhone,
+                    address: info.shopAddress,
+                    displayName: info.sellerName,
+                  });
+                }
+                return { error: null };
+              }}
               onSignOut={async () => {
                 await auth.signOut();
                 setActiveTab('sell');
@@ -1069,7 +1077,7 @@ export function App() {
             type="button"
             className={`nav-item ${
               (auth.isAdmin && showMainMenu) ||
-              ['dashboard', 'subscription', 'account', 'support', 'settings'].includes(activeTab)
+              ['dashboard', 'subscription', 'support', 'settings'].includes(activeTab)
                 ? 'active'
                 : ''
             }`}

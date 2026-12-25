@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AuthUserSummary } from '../hooks/useCloudAuth';
 import {
   Bell,
@@ -14,12 +14,12 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Save,
   Share2,
-  ShieldCheck,
   Sliders,
   Smartphone,
   Store,
-  Upload,
+  User as UserIcon,
   UserMinus,
   Users,
 } from 'lucide-react';
@@ -76,11 +76,14 @@ interface SettingsTabProps {
   onRegenerateInviteCode: (shopId: string) => Promise<{ code: string | null; error: string | null }>;
   onRefreshMembers: () => void;
   onUpdatePassword: (newPassword: string) => Promise<{ error: string | null }>;
-  onOpenDashboard?: () => void;
   onOpenSaasAdmin?: () => void;
   onUpdateSettings: (patch: Partial<ShopSettings>) => void;
-  onExportBackup: () => string;
-  onImportBackup: (json: string) => { ok: boolean; error?: string };
+  onSaveShopInfo?: (info: {
+    shopName: string;
+    sellerName: string;
+    shopPhone: string;
+    shopAddress: string;
+  }) => Promise<{ error: string | null }> | void;
   onSignOut: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -107,11 +110,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onRegenerateInviteCode,
   onRefreshMembers,
   onUpdatePassword,
-  onOpenDashboard,
   onOpenSaasAdmin,
   onUpdateSettings,
-  onExportBackup,
-  onImportBackup,
+  onSaveShopInfo,
   onSignOut,
   onNotify,
 }) => {
@@ -124,19 +125,29 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [teamBusyId, setTeamBusyId] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
 
-  // Sécurité : mot de passe & PIN
+  // Sécurité : mot de passe
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  const hasPin = Boolean(settings.adminPin && settings.adminPin.trim().length >= 4);
-  const [showPinConfig, setShowPinConfig] = useState(false);
-  const [newPinInput, setNewPinInput] = useState('');
+  // Informations de la boutique (propriétaire) & Informations du compte (employé)
+  const [draftShopName, setDraftShopName] = useState(settings.shopName);
+  const [draftSellerName, setDraftSellerName] = useState(settings.sellerName);
+  const [draftShopPhone, setDraftShopPhone] = useState(settings.shopPhone || '');
+  const [draftShopAddress, setDraftShopAddress] = useState(settings.shopAddress || '');
+  const [savingShopInfo, setSavingShopInfo] = useState(false);
+  const [shopInfoSaved, setShopInfoSaved] = useState(false);
+
+  useEffect(() => {
+    setDraftShopName(settings.shopName);
+    setDraftSellerName(settings.sellerName);
+    setDraftShopPhone(settings.shopPhone || '');
+    setDraftShopAddress(settings.shopAddress || '');
+  }, [settings.shopName, settings.sellerName, settings.shopPhone, settings.shopAddress]);
 
   const [showManualInstall, setShowManualInstall] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const notif: NotificationSettings = {
     lowStockAlerts: settings.notifications?.lowStockAlerts ?? true,
@@ -242,36 +253,98 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
-  const handleDownloadBackup = () => {
-    const json = onExportBackup();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `zolo-boutik-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify('Sauvegarde téléchargée !');
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = onImportBackup(String(reader.result || ''));
-      if (result.ok) onNotify('Sauvegarde restaurée avec succès !');
-      else onNotify(result.error || 'Erreur lors de la restauration.');
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+  const handleSaveOwnerShopInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingShopInfo(true);
+    setShopInfoSaved(false);
+    try {
+      const payload = {
+        shopName: draftShopName.trim() || settings.shopName,
+        sellerName: draftSellerName.trim(),
+        shopPhone: draftShopPhone.trim(),
+        shopAddress: draftShopAddress.trim(),
+      };
+      if (onSaveShopInfo) {
+        const res = await onSaveShopInfo(payload);
+        if (res && res.error) {
+          onNotify(res.error);
+          return;
+        }
+      } else {
+        onUpdateSettings(payload);
+      }
+      setShopInfoSaved(true);
+      onNotify('Informations enregistrées');
+    } finally {
+      setSavingShopInfo(false);
+    }
   };
 
   return (
     <div className="stack-md">
-      {/* 1. INFORMATIONS DE LA BOUTIQUE (réservé au propriétaire) */}
+      {/* 1A. INFORMATIONS DU COMPTE (employé uniquement) */}
+      {!isOwner && (
+        <div className="card stack-sm">
+          <div className="row-between">
+            <h2 className="section-title row-gap-xs">
+              <UserIcon size={17} className="text-primary" />
+              <span>Informations du compte</span>
+            </h2>
+            <span
+              className={`role-badge ${
+                currentUserRole === 'admin' ? 'admin' : 'member'
+              }`}
+            >
+              {currentUserRole === 'admin' ? 'Admin' : 'Vendeuse'}
+            </span>
+          </div>
+
+          <div className="sub-card stack-xs">
+            <div className="row-between small">
+              <span className="muted">Boutique</span>
+              <strong>{activeShop?.name || settings.shopName || 'Zolo Boutik'}</strong>
+            </div>
+            <div className="row-between small">
+              <span className="muted">Email</span>
+              <strong>{user?.email || 'Compte local'}</strong>
+            </div>
+            <div className="row-between small">
+              <span className="muted">Rôle</span>
+              <strong>{currentUserRole === 'admin' ? 'Admin' : 'Employé / Vendeuse'}</strong>
+            </div>
+          </div>
+
+          <form
+            className="stack-xs"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onUpdateSettings({ sellerName: draftSellerName.trim() });
+              onNotify('Informations enregistrées');
+            }}
+          >
+            <label className="field-label" htmlFor="emp-seller-name">
+              Ton prénom (affiché sur tes ventes)
+            </label>
+            <div className="row-gap-xs">
+              <input
+                id="emp-seller-name"
+                type="text"
+                className="input input-sm flex-1"
+                value={draftSellerName}
+                onChange={(e) => setDraftSellerName(e.target.value)}
+                placeholder="Ex: Marie"
+              />
+              <button type="submit" className="btn btn-primary btn-sm">
+                <Save size={14} /> Enregistrer
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 1B. INFORMATIONS DE LA BOUTIQUE (réservé au propriétaire) */}
       {isOwner && (
-      <div className="card stack-sm">
+      <form onSubmit={handleSaveOwnerShopInfo} className="card stack-sm">
         <div className="row-between">
           <h2 className="section-title row-gap-xs">
             <Store size={17} className="text-primary" />
@@ -316,8 +389,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               id="settings-shop-name"
               type="text"
               className="input input-sm"
-              value={settings.shopName}
-              onChange={(e) => onUpdateSettings({ shopName: e.target.value })}
+              value={draftShopName}
+              onChange={(e) => {
+                setDraftShopName(e.target.value);
+                setShopInfoSaved(false);
+              }}
               placeholder="Ex: Ma Boutique"
             />
           </div>
@@ -329,8 +405,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               id="settings-seller-name"
               type="text"
               className="input input-sm"
-              value={settings.sellerName}
-              onChange={(e) => onUpdateSettings({ sellerName: e.target.value })}
+              value={draftSellerName}
+              onChange={(e) => {
+                setDraftSellerName(e.target.value);
+                setShopInfoSaved(false);
+              }}
               placeholder="Ex: Nadège"
             />
           </div>
@@ -345,8 +424,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               id="settings-shop-phone"
               type="tel"
               className="input input-sm"
-              value={settings.shopPhone || ''}
-              onChange={(e) => onUpdateSettings({ shopPhone: e.target.value })}
+              value={draftShopPhone}
+              onChange={(e) => {
+                setDraftShopPhone(e.target.value);
+                setShopInfoSaved(false);
+              }}
               placeholder="Ex: +509 3700-0000"
             />
           </div>
@@ -358,22 +440,30 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               id="settings-shop-address"
               type="text"
               className="input input-sm"
-              value={settings.shopAddress || ''}
-              onChange={(e) => onUpdateSettings({ shopAddress: e.target.value })}
+              value={draftShopAddress}
+              onChange={(e) => {
+                setDraftShopAddress(e.target.value);
+                setShopInfoSaved(false);
+              }}
               placeholder="Ex: Delmas 33, Port-au-Prince"
             />
           </div>
         </div>
 
-        {onOpenDashboard && (
-          <button
-            type="button"
-            className="btn btn-outline btn-sm btn-full"
-            onClick={onOpenDashboard}
-          >
-            <ShieldCheck size={15} /> Ouvrir le Tableau de bord
-          </button>
+        {shopInfoSaved && (
+          <div className="alert-box ok row-gap-xs">
+            <CheckCircle2 size={15} />
+            <span>Informations enregistrées</span>
+          </div>
         )}
+
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm btn-full"
+          disabled={savingShopInfo}
+        >
+          <Save size={15} /> {savingShopInfo ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
 
         {isSaasAdmin && onOpenSaasAdmin && (
           <button
@@ -384,7 +474,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <Crown size={15} /> Ouvrir Console Super-Admin SaaS
           </button>
         )}
-      </div>
+      </form>
       )}
 
       {/* 2. CONFIGURATION DE LA BOUTIQUE (réservé au propriétaire) */}
@@ -474,7 +564,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
       )}
 
-      {/* 3. GESTION DES EMPLOYÉS */}
+      {/* 3. GESTION DES EMPLOYÉS (réservé au propriétaire) */}
+      {isOwner && (
       <div id="settings-employees" className="card stack-sm">
         <div className="row-between">
           <h2 className="section-title row-gap-xs">
@@ -741,8 +832,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </>
         )}
       </div>
+      )}
 
-      {/* 4. NOTIFICATIONS */}
+      {/* 4. NOTIFICATIONS (réservé au propriétaire) */}
+      {isOwner && (
       <div className="card stack-sm">
         <h2 className="section-title row-gap-xs">
           <Bell size={17} className="text-primary" />
@@ -785,6 +878,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <span>Notifications de synchronisation des ventes d'équipe</span>
         </label>
       </div>
+      )}
 
       {/* 5. SÉCURITÉ DU COMPTE */}
       <div id="settings-security" className="card stack-sm">
@@ -854,77 +948,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </form>
           )}
         </div>
-
-        <div className="sub-card stack-xs">
-          <div className="row-between">
-            <div>
-              <strong className="small">Code PIN Patron (cet appareil)</strong>
-              <div className="tiny muted">
-                {hasPin ? 'Actif (4 à 6 chiffres)' : 'Désactivé'}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                setNewPinInput('');
-                setShowPinConfig((v) => !v);
-              }}
-            >
-              {hasPin ? 'Modifier / Retirer' : 'Activer PIN'}
-            </button>
-          </div>
-
-          {showPinConfig && (
-            <form
-              className="stack-xs"
-              style={{ marginTop: 6 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const clean = newPinInput.trim();
-                if (clean.length < 4) return;
-                onUpdateSettings({ adminPin: clean });
-                setShowPinConfig(false);
-                setNewPinInput('');
-                onNotify('Code PIN enregistré !');
-              }}
-            >
-              <label className="field-label" htmlFor="sec-new-pin">
-                Nouveau code PIN (4 à 6 chiffres)
-              </label>
-              <div className="row-gap-xs">
-                <input
-                  id="sec-new-pin"
-                  type="password"
-                  inputMode="numeric"
-                  minLength={4}
-                  maxLength={6}
-                  className="input input-sm flex-1"
-                  placeholder="Ex: 1234"
-                  value={newPinInput}
-                  onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
-                  required
-                />
-                <button type="submit" className="btn btn-primary btn-sm">
-                  OK
-                </button>
-                {hasPin && (
-                  <button
-                    type="button"
-                    className="btn btn-danger-outline btn-sm"
-                    onClick={() => {
-                      onUpdateSettings({ adminPin: '' });
-                      setShowPinConfig(false);
-                      onNotify('Code PIN désactivé.');
-                    }}
-                  >
-                    Retirer
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
-        </div>
       </div>
 
       {/* APPLICATION MOBILE (PWA) */}
@@ -975,34 +998,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             )}
           </>
         )}
-      </div>
-
-      {/* SAUVEGARDE & RESTAURATION */}
-      <div className="card stack-sm">
-        <h2 className="section-title">Sauvegarde de sécurité (JSON)</h2>
-        <div className="grid-2">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={handleDownloadBackup}
-          >
-            <Download size={15} /> Exporter
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload size={15} /> Importer
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            style={{ display: 'none' }}
-            onChange={handleFileChange}
-          />
-        </div>
       </div>
 
       {/* DÉCONNEXION */}

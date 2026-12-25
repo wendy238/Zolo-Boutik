@@ -1,32 +1,19 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
-  Building2,
-  Check,
   CheckCircle2,
-  Clock,
-  Cloud,
   CreditCard,
   Crown,
   HelpCircle,
-  History,
   KeyRound,
-  LogOut,
   MessageCircle,
-  ShieldCheck,
   Sparkles,
-  User as UserIcon,
 } from 'lucide-react';
 import { getFreshAccessToken } from '../lib/supabase';
-import type { AuthUserSummary } from '../hooks/useCloudAuth';
 import type {
   CurrencyCode,
   PaymentMethod,
-  PaymentTransaction,
   ShopInfo,
-  ShopMemberRole,
-  ShopSettings,
-  SubscriptionAuditLog,
   SubscriptionPlan,
   SubscriptionStatus,
   SyncStatus,
@@ -61,13 +48,10 @@ interface SubscriptionPageProps {
   isSaasAdmin: boolean;
   currency: CurrencyCode;
   plans: SubscriptionPlan[];
-  transactions: PaymentTransaction[];
-  auditLogs: SubscriptionAuditLog[];
   subscriptionInfo: SubscriptionInfoSummary;
   onBack: () => void;
   onRefreshSubscription: () => Promise<void>;
   onOpenSaasAdmin?: () => void;
-  onNotify: (msg: string) => void;
 }
 
 export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
@@ -76,13 +60,10 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
   isSaasAdmin,
   currency,
   plans,
-  transactions,
-  auditLogs,
   subscriptionInfo,
   onBack,
   onRefreshSubscription,
   onOpenSaasAdmin,
-  onNotify,
 }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<string>(plans[0]?.id || 'monthly');
   const paymentMethod: PaymentMethod = 'moncash';
@@ -232,7 +213,10 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
 
       {/* Choix de la formule & paiement Bazik (MonCash uniquement) */}
       <div className="card stack-sm">
-        <h2 className="section-title row-gap-xs">
+        <h2
+          className="section-title row-gap-xs"
+          style={{ justifyContent: 'center', textAlign: 'center' }}
+        >
           <Sparkles size={17} className="text-primary" />
           <span>
             {subscriptionInfo.effectiveStatus === 'active'
@@ -241,7 +225,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
           </span>
         </h2>
 
-        <p className="muted tiny" style={{ margin: 0 }}>
+        <p className="muted tiny" style={{ margin: 0, textAlign: 'center' }}>
           Toutes les formules donnent accès à 100 % des fonctionnalités. Si tu renouvelles avant
           expiration, les nouveaux jours s’ajoutent à ta date d’expiration actuelle.
         </p>
@@ -293,242 +277,6 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({
               : `Payer ${formatMoney(selectedPlan.price_htg, 'HTG')} via MonCash`}
           </button>
         )}
-      </div>
-
-      {/* Historique des paiements et abonnements */}
-      <div className="card stack-sm">
-        <div className="row-between">
-          <h2 className="section-title row-gap-xs">
-            <History size={17} className="text-primary" />
-            <span>Historique des paiements & abonnements</span>
-          </h2>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={async () => {
-              await onRefreshSubscription();
-              onNotify('Historique actualisé.');
-            }}
-          >
-            Actualiser
-          </button>
-        </div>
-
-        {transactions.length === 0 && auditLogs.length === 0 ? (
-          <p className="muted small" style={{ margin: 0 }}>
-            Aucune transaction enregistrée pour le moment.
-          </p>
-        ) : (
-          <div className="stack-xs">
-            {transactions.map((tx) => (
-              <div key={tx.id} className="admin-audit-row">
-                <div>
-                  <strong className="small">
-                    {tx.amount_htg} HTG • {tx.payment_method.toUpperCase()}
-                  </strong>
-                  <div className="tiny muted">
-                    {formatShortDateFr(tx.created_at)}
-                    {tx.gateway_reference ? ` • Réf: ${tx.gateway_reference}` : ''}
-                  </div>
-                </div>
-                <span
-                  className={`status-pill ${
-                    tx.status === 'completed'
-                      ? 'active'
-                      : tx.status === 'pending'
-                        ? 'pending'
-                        : 'suspended'
-                  }`}
-                >
-                  {tx.status === 'completed'
-                    ? 'Confirmé'
-                    : tx.status === 'pending'
-                      ? 'En attente'
-                      : tx.status === 'cancelled'
-                        ? 'Annulé'
-                        : 'Échoué'}
-                </span>
-              </div>
-            ))}
-
-            {auditLogs.slice(0, 8).map((log) => (
-              <div key={log.id} className="sub-card row-between">
-                <div>
-                  <div className="small">
-                    <Clock size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                    <strong>{log.reason || log.action}</strong>
-                  </div>
-                  <div className="tiny muted">
-                    {formatShortDateFr(log.created_at)}
-                    {log.new_expires_at ? ` → Expire : ${formatShortDateFr(log.new_expires_at)}` : ''}
-                  </div>
-                </div>
-                {log.new_status && (
-                  <span className="saas-mini-tag">{log.new_status}</span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-};
-
-interface AccountPageProps {
-  user: AuthUserSummary | null;
-  shops: ShopInfo[];
-  activeShop: ShopInfo | null;
-  currentUserRole: ShopMemberRole;
-  settings: ShopSettings;
-  syncStatus: SyncStatus;
-  onBack: () => void;
-  onSelectShop: (shopId: string) => void;
-  onUpdateSellerName: (name: string) => void;
-  onGoToSecurity: () => void;
-  onSignOut: () => Promise<void>;
-  onNotify: (msg: string) => void;
-}
-
-export const AccountPage: React.FC<AccountPageProps> = ({
-  user,
-  shops,
-  activeShop,
-  currentUserRole,
-  settings,
-  syncStatus,
-  onBack,
-  onSelectShop,
-  onUpdateSellerName,
-  onGoToSecurity,
-  onSignOut,
-  onNotify,
-}) => {
-  const [nameInput, setNameInput] = useState(settings.sellerName);
-
-  return (
-    <div className="stack-md">
-      <div className="row-between">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-          <ArrowLeft size={16} /> Retour
-        </button>
-        {syncStatus === 'synced' && (
-          <span className="sync-pill ok">
-            <Cloud size={12} /> Synchronisé
-          </span>
-        )}
-      </div>
-
-      <div className="card stack-sm">
-        <div className="row-between">
-          <h2 className="section-title row-gap-xs">
-            <UserIcon size={18} className="text-primary" />
-            <span>Gestion du compte</span>
-          </h2>
-          <span
-            className={`role-badge ${
-              currentUserRole === 'owner'
-                ? 'owner'
-                : currentUserRole === 'admin'
-                  ? 'admin'
-                  : 'member'
-            }`}
-          >
-            {currentUserRole === 'owner'
-              ? 'Propriétaire'
-              : currentUserRole === 'admin'
-                ? 'Admin'
-                : 'Vendeuse'}
-          </span>
-        </div>
-
-        <div className="sub-card stack-xs">
-          <span className="tiny muted">Adresse email du compte</span>
-          <strong className="small">{user?.email || 'Non connecté'}</strong>
-        </div>
-
-        <form
-          className="stack-xs"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onUpdateSellerName(nameInput.trim());
-            onNotify('Prénom mis à jour.');
-          }}
-        >
-          <label className="field-label" htmlFor="account-seller-name">
-            Ton prénom (affiché sur tes ventes)
-          </label>
-          <div className="row-gap-xs">
-            <input
-              id="account-seller-name"
-              type="text"
-              className="input input-sm flex-1"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder="Ex: Nadège"
-            />
-            <button type="submit" className="btn btn-primary btn-sm">
-              Enregistrer
-            </button>
-          </div>
-        </form>
-
-        <button
-          type="button"
-          className="btn btn-outline btn-sm btn-full"
-          onClick={onGoToSecurity}
-        >
-          <ShieldCheck size={15} /> Sécurité & mot de passe (Paramètres)
-        </button>
-      </div>
-
-      {shops.length > 0 && (
-        <div className="card stack-sm">
-          <h2 className="section-title row-gap-xs">
-            <Building2 size={17} className="text-primary" />
-            <span>Mes boutiques ({shops.length})</span>
-          </h2>
-          <div className="stack-xs">
-            {shops.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`shop-list-item ${activeShop?.id === s.id ? 'active' : ''}`}
-                onClick={() => {
-                  onSelectShop(s.id);
-                  onNotify(`Boutique active : ${s.name}`);
-                }}
-              >
-                <div className="row-gap-xs">
-                  <Building2 size={16} />
-                  <div>
-                    <strong>{s.name}</strong>
-                    <div className="tiny muted">
-                      {s.inviteCode ? `${s.inviteCode} • ` : ''}
-                      {s.currency}
-                    </div>
-                  </div>
-                </div>
-                {activeShop?.id === s.id && <Check size={16} className="text-primary" />}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="card">
-        <button
-          type="button"
-          className="btn btn-danger-outline btn-full"
-          onClick={async () => {
-            if (window.confirm('Veux-tu vraiment te déconnecter de Zolo Boutik ?')) {
-              await onSignOut();
-              onNotify('Déconnecté.');
-            }
-          }}
-        >
-          <LogOut size={16} /> Se déconnecter
-        </button>
       </div>
     </div>
   );
